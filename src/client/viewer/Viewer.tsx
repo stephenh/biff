@@ -306,11 +306,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       ),
     [files, commentThreads],
   );
-  const unresolvedThreads = commentThreads.filter((thread) => !thread.resolved);
-  const fileThreadCount = unresolvedThreads.filter(
-    (thread) => thread.location.path === file.name || thread.location.path === file.prevName,
-  ).length;
-  const reviewThreadCount = unresolvedThreads.length;
+  const unreadThreadCount = unreadThreadsByFile[file.name];
 
   const activeDiff = useRef(file.original);
   const cursorScroll = useCursorScroll({
@@ -1506,8 +1502,30 @@ export function Viewer(props: ViewerProps): JSX.Element {
   // and the file names get the full width of the top bar. With a mouse, or while the reader edits,
   // there is no bottom bar (see `TouchControls` below), so the controls sit beside the file names.
   const showTouchControls = touch && !fileEdit;
+
+  // When the open file can't use a control, disable its button or leave its slot empty. Without
+  // either, the other icons would move as the reader changes files, so a click could land on the
+  // wrong one.
   const fileTools = (
     <FileTools>
+      {/* Few files have historical hunks, so leave this slot empty for the others instead of showing
+          a disabled button. It comes first, so its gap is at the edge of the row, not between two
+          icons. */}
+      {props.historical && (
+        <span className="file-tool-slot">
+          {features.historicalHunks && (
+            <button
+              onClick={() => openHistorical()}
+              title="Historical: previously seen hunks that are no longer current in this file (H)"
+              aria-label={`Historical (${historicalHunkCount})`}
+              aria-pressed={Boolean(historical)}
+            >
+              <FileToolbarIcon icon="historical" />
+              <span className="file-tool-count">{historicalHunkCount}</span>
+            </button>
+          )}
+        </span>
+      )}
       <button
         onClick={openReviewSearch}
         title="Find: files and symbols (Ctrl/Cmd+F)"
@@ -1524,24 +1542,20 @@ export function Viewer(props: ViewerProps): JSX.Element {
           <FileToolbarIcon icon="symbols" />
         </button>
       )}
-      {features.tests && (
+      {/* Biff finds tests only in some languages (see `testLanguage`). Show this button for every
+          file in a review with symbols, and disable it for the other languages. */}
+      {features.symbols && (
         <button
           onClick={() => setTestPickerOpen(true)}
-          title="Find test in this file (t)"
+          disabled={!features.tests}
+          title={
+            features.tests
+              ? "Find test in this file (t)"
+              : "Find test: Biff can't list tests in this type of file"
+          }
           aria-label="Find test"
         >
           <FileToolbarIcon icon="tests" />
-        </button>
-      )}
-      {features.historicalHunks && (
-        <button
-          onClick={() => openHistorical()}
-          title="Historical: previously seen hunks that are no longer current in this file (H)"
-          aria-label={`Historical (${historicalHunkCount})`}
-          aria-pressed={Boolean(historical)}
-        >
-          <FileToolbarIcon icon="historical" />
-          <span className="file-tool-count">{historicalHunkCount}</span>
         </button>
       )}
       {features.edit && !fileEdit && (
@@ -1576,16 +1590,17 @@ export function Viewer(props: ViewerProps): JSX.Element {
         </button>
       )}
       {features.comments && (
-        <button
-          onClick={() => setFileCommentsOpen(true)}
-          title="Comments: unresolved threads in this file / the entire review (C)"
-          aria-label={`Comments (${fileThreadCount}/${reviewThreadCount})`}
-        >
-          <FileToolbarIcon icon="comments" />
-          <span className="file-tool-count">
-            {fileThreadCount}/{reviewThreadCount}
-          </span>
-        </button>
+        <span className="file-tool-slot">
+          <button
+            className={unreadThreadCount > 0 ? "file-tool-unread" : ""}
+            onClick={() => setFileCommentsOpen(true)}
+            title="File comments: threads in this file, with a count of the unread ones (C)"
+            aria-label={`File comments (${unreadThreadCount} unread)`}
+          >
+            <FileToolbarIcon icon="comments" />
+            {unreadThreadCount > 0 && <span className="file-tool-count">{unreadThreadCount}</span>}
+          </button>
+        </span>
       )}
     </FileTools>
   );

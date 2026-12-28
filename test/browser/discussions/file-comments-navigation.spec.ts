@@ -19,7 +19,7 @@ test.describe("File comments", () => {
   test("j and k move focus between threads", async ({ page, biff }) => {
     // Given review-wide comments focused on the first current thread
     await openReview(page, biff);
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await page.getByRole("button", { name: /^Entire review/ }).click();
 
     // When the reader moves down, back up, then down
@@ -36,7 +36,7 @@ test.describe("File comments", () => {
   test("Enter focuses the orphaned thread's first unread message", async ({ page, biff }) => {
     // Given the orphaned thread is selected
     await openReview(page, biff);
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await focusOrphanedThread(page);
 
     // When the thread is opened
@@ -50,7 +50,7 @@ test.describe("File comments", () => {
   test("Enter opens the selected thread's reply composer", async ({ page, biff }) => {
     // Given an orphaned thread is focused
     await openReview(page, biff);
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await focusOrphanedThread(page);
 
     // When Enter is pressed on the thread
@@ -70,7 +70,7 @@ test.describe("File comments", () => {
   }) => {
     // Given the orphaned thread's reply composer
     const ids = await openReview(page, biff);
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await focusOrphanedThread(page);
     await page.keyboard.press("Enter");
     await page
@@ -93,7 +93,7 @@ test.describe("File comments", () => {
   test("Escape returns from a thread to its position in file comments", async ({ page, biff }) => {
     // Given an open thread inside file comments
     await openReview(page, biff);
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await focusOrphanedThread(page);
     await page.keyboard.press("Enter");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).waitFor();
@@ -111,7 +111,7 @@ test.describe("File comments", () => {
     // Given the second file is selected
     await openReview(page, biff);
     await page.keyboard.press("l");
-    await page.getByRole("button", { name: "Comments (1/4)", exact: true }).waitFor();
+    await page.getByRole("button", { name: "File comments (1 unread)", exact: true }).waitFor();
 
     // When file comments opens
     await page.keyboard.press("Shift+C");
@@ -125,7 +125,7 @@ test.describe("File comments", () => {
   test("Enter navigates into the thread without opening another dialog", async ({ page, biff }) => {
     // Given an orphaned thread selected in file comments
     await openReview(page, biff);
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await focusOrphanedThread(page);
 
     // When the reader navigates into the thread
@@ -139,7 +139,7 @@ test.describe("File comments", () => {
   test("the Back action returns to the selected thread", async ({ page, biff }) => {
     // Given an orphaned thread open inside file comments
     await openReview(page, biff);
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await focusOrphanedThread(page);
     await page.keyboard.press("Enter");
 
@@ -155,7 +155,7 @@ test.describe("File comments", () => {
   test("Back retains an unsent reply when the thread is reopened", async ({ page, biff }) => {
     // Given an unsent reply in an orphaned thread
     await openReview(page, biff);
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await focusOrphanedThread(page);
     await page.keyboard.press("Enter");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("Keep this draft");
@@ -176,7 +176,7 @@ test.describe("File comments", () => {
   }) => {
     // Given a focused reply box
     await openReview(page, biff);
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await page.keyboard.press("Enter");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).waitFor();
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).focus();
@@ -195,9 +195,9 @@ test.describe("File comments", () => {
   test("j reclaims diff focus after closing file comments", async ({ page, biff }) => {
     // Given a comments button that regained focus after its modal closed
     await openReview(page, biff);
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).focus();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).focus();
 
     // When keyboard reading resumes, even at the last line of this small file
     await page.keyboard.press("j");
@@ -225,7 +225,7 @@ test.describe("File comments", () => {
   test("Space reviews the hunk after j resumes reading", async ({ page, biff }) => {
     // Given the reader closed the comments modal and returned to line navigation
     await openReview(page, biff);
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await page.keyboard.press("Escape");
     await page.keyboard.press("j");
 
@@ -244,7 +244,7 @@ test.describe("File comments", () => {
   test("Space still activates a deliberately focused comments button", async ({ page, biff }) => {
     // Given keyboard focus is intentionally on the comments button
     await openReview(page, biff);
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).focus();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).focus();
 
     // When Space is used without resuming diff navigation
     await page.keyboard.press("Space");
@@ -273,7 +273,7 @@ test.describe("File comments", () => {
   test("thread navigation works while the unread checkbox has focus", async ({ page, biff }) => {
     // Given file comments with a non-typing checkbox focused
     await openReview(page, biff);
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await page.getByRole("checkbox", { name: /^Unread/ }).focus();
 
     // When the reader resumes navigation without clearing focus
@@ -288,7 +288,7 @@ test.describe("File comments", () => {
   test("Space still toggles the focused unread checkbox", async ({ page, biff }) => {
     // Given the native unread checkbox has focus
     await openReview(page, biff);
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     const checkbox = page.getByRole("checkbox", { name: /^Unread/ });
     await checkbox.focus();
 
@@ -302,7 +302,7 @@ test.describe("File comments", () => {
   test("embedded message navigation works from the outer dialog's help", async ({ page, biff }) => {
     // Given a multi-message thread open inside file comments
     await openReview(page, biff);
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await focusOrphanedThread(page);
     await page.keyboard.press("Enter");
     await page
@@ -320,7 +320,7 @@ test.describe("File comments", () => {
   test("embedded reply editors still accept navigation letters as text", async ({ page, biff }) => {
     // Given a reply editor focused inside an embedded GitHub thread
     await openReview(page, biff);
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await page.keyboard.press("Enter");
     const reply = page.getByRole("combobox", { name: "Thread reply", exact: true });
     await reply.focus();

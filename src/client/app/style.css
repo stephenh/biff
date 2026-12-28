@@ -629,7 +629,7 @@ input[type="range"] {
   white-space: normal;
 }
 .file-toolbar > button,
-.file-tools > button,
+.file-tools button,
 .file-tools-toggle {
   display: inline-flex;
   align-items: center;
@@ -657,6 +657,22 @@ input[type="range"] {
   color: inherit;
   background: transparent;
 }
+/* A count changes from file to file, so its button changes width. The slot around the button always
+   has room for a two-digit count, so the other icons stay put. The spare room is in the slot, not
+   the button, so the button's hover box and outline fit what it shows. */
+.file-tool-slot {
+  --file-tool-icon: 15px;
+  display: flex;
+  /* 23px is the button's padding (16px), its border (2px) and the gap before the count (5px). */
+  min-width: calc(var(--file-tool-icon) + 23px + 2ch);
+  /* Match the button's font, because `ch` is the width of a digit in the slot's own font. */
+  font-size: 12px;
+  font-weight: 500;
+}
+/* Historical is at the left end of the row, so put its spare room on the left. */
+.file-tool-slot:first-child {
+  justify-content: flex-end;
+}
 .file-tools:popover-open {
   position: fixed;
   position-anchor: --file-tools;
@@ -680,18 +696,24 @@ input[type="range"] {
   color: var(--text);
   box-shadow: var(--popover-shadow);
 }
-.file-tools:popover-open > button {
+.file-tools:popover-open button {
   gap: 12px;
   min-height: 44px;
   padding: 0 12px;
   font-size: 14px;
 }
-.file-tools:popover-open > button::after {
+.file-tools:popover-open button::after {
   content: attr(aria-label);
 }
-/* The aria-label already includes the count, such as "Comments (2/5)", so hide the second one. */
+/* The aria-label already includes the count, such as "File comments (2 unread)", so hide the
+   second one. */
 .file-tools:popover-open .file-tool-count {
   display: none;
+}
+/* In the menu, an empty slot would be a blank line. Lay out only its button, if it has one. The
+   reader can't change files while the menu is open, so the controls won't move under the pointer. */
+.file-tools:popover-open .file-tool-slot {
+  display: contents;
 }
 .file-tools-toggle {
   anchor-name: --file-tools;
@@ -1209,7 +1231,7 @@ input[type="range"] {
 .touch-controls > .file-tools:not(:popover-open) {
   gap: 0;
 }
-.touch-controls > .file-tools:not(:popover-open) > button,
+.touch-controls > .file-tools:not(:popover-open) button,
 .touch-controls > .file-tools-toggle {
   justify-content: center;
   min-width: 40px;
@@ -1217,6 +1239,9 @@ input[type="range"] {
 .touch-controls .file-toolbar-icon {
   width: 20px;
   height: 20px;
+}
+.touch-controls .file-tool-slot {
+  --file-tool-icon: 20px;
 }
 .shortcut-menu-toggle {
   anchor-name: --shortcut-menu;
@@ -3689,15 +3714,18 @@ html:has(.review-dialog[open], .file-comments[open]) {
   text-align: left;
   overflow-wrap: anywhere;
 }
+.unread-thread-badge,
+.file-tools .file-tool-unread {
+  border: 1px solid #75603b;
+  border-radius: 10px;
+  color: #f0c77a;
+  background: #352c1c;
+}
 .unread-thread-badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 1px 6px;
-  border: 1px solid #75603b;
-  border-radius: 10px;
-  color: #f0c77a;
-  background: #352c1c;
   font-size: 12px;
   vertical-align: middle;
 }

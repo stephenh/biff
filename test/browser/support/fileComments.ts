@@ -109,7 +109,7 @@ async function comment(biff: Biff, fields: Omit<CommentInput, "alias">): Promise
 /** Open PR 1 and wait for the comments button and a focused line. */
 export async function openPage(page: Page): Promise<void> {
   await page.goto("/pr/example/repo/1");
-  await page.getByRole("button", { name: /^Comments \(/ }).waitFor();
+  await page.getByRole("button", { name: /^File comments \(/ }).waitFor();
   await page.locator("[data-biff-focused]").waitFor();
 }
 

@@ -21,7 +21,7 @@ test.describe("File comments", () => {
   }) => {
     // Given an orphaned thread selected in the list
     const ids = await openReview(page, biff);
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await focusOrphanedThread(page);
 
     // When resolve is pressed
@@ -37,7 +37,7 @@ test.describe("File comments", () => {
   test("resolving a thread collapses its message bodies", async ({ page, biff }) => {
     // Given an orphaned discussion with a reply
     await openReview(page, biff);
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await focusOrphanedThread(page);
 
     // When it is resolved
@@ -60,7 +60,7 @@ test.describe("File comments", () => {
     const ids = await createReview(biff);
     await resolveOnGitHub(biff, ids.orphaned);
     await openPage(page);
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await focusOrphanedThread(page);
 
     // When unresolve is pressed
@@ -77,7 +77,7 @@ test.describe("File comments", () => {
     const ids = await createReview(biff);
     await resolveOnGitHub(biff, ids.orphaned);
     await openPage(page);
-    await page.getByRole("button", { name: "Comments (1/3)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await focusOrphanedThread(page);
 
     // When the collapsed thread is opened
@@ -96,7 +96,7 @@ test.describe("File comments", () => {
   }) => {
     // Given an open orphaned thread and an unsent reply
     await openReview(page, biff);
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await focusOrphanedThread(page);
     await page.keyboard.press("Enter");
     await page
@@ -120,7 +120,7 @@ test.describe("File comments", () => {
     const ids = await createReview(biff);
     await resolveOnGitHub(biff, ids.orphaned);
     await openPage(page);
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await focusOrphanedThread(page);
     await page.keyboard.press("Enter");
     // And focus is outside the reply box
@@ -142,7 +142,7 @@ test.describe("File comments", () => {
       message: "Cannot resolve this thread",
     });
     // And an orphaned discussion is selected
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await focusOrphanedThread(page);
 
     // When resolution fails
@@ -166,7 +166,7 @@ test.describe("File comments", () => {
     await biff.fakes.threads.update.mutate({ alias, root: ids.current, canResolve: false });
     await openPage(page);
     const writes = recordRequests(page, "pr.resolveThread");
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
 
     // When resolve is pressed
     await page.keyboard.press("r");
@@ -183,7 +183,7 @@ test.describe("File comments", () => {
     await openReview(page, biff);
     const held = await holdRequests(page, "pr.resolveThread");
     // And an orphaned thread selected in file comments
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await focusOrphanedThread(page);
 
     // When resolve is pressed while the server is still waiting
@@ -209,7 +209,7 @@ test.describe("File comments", () => {
     await openPage(page);
     const held = await holdRequests(page, "pr.resolveThread");
     // And the thread is opened from its collapsed row
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await focusOrphanedThread(page);
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "Back to file comments", exact: true }).focus();

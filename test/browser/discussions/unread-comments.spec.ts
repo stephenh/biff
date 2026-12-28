@@ -323,7 +323,7 @@ test.describe("Unread comment inbox", () => {
     await openMyPullRequest(biff);
     await createFeedback(biff);
     await page.goto("/pr/example/repo/1");
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
 
     // When the file browser switches to the entire review and opens general discussion
     await page.getByRole("button", { name: /^Entire review/ }).click();
@@ -381,7 +381,7 @@ test.describe("Unread comment inbox", () => {
 
     // When the visible full diff loads and a thread is opened
     await page.goto("/pr/example/repo/1");
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await openThread(page, "Check this constant");
     await expect(
       page.getByRole("button", { name: "Mark comment read", exact: true }),

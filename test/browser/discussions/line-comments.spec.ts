@@ -113,7 +113,7 @@ test.describe("Line comments", () => {
     await openReview(page);
 
     // When file comments opens
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
 
     // Then the old thread is labeled as orphaned
     await expect(page.locator(".file-comment-thread .comment-outdated").first()).toHaveText(
@@ -128,7 +128,7 @@ test.describe("Line comments", () => {
     await amendLineThree(biff);
     await openReview(page);
     // And its reply composer is opened from file comments
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await page.keyboard.press("Enter");
     await page
       .getByRole("textbox", { name: "Thread reply", exact: true })
@@ -152,7 +152,7 @@ test.describe("Line comments", () => {
     const review = await createWorkingCopy(biff);
     await startThread(biff, review, question);
     await openReview(page);
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
 
     // When the reader opens its thread
     await page.keyboard.press("Enter");
@@ -167,7 +167,7 @@ test.describe("Line comments", () => {
     const review = await createWorkingCopy(biff);
     await startThread(biff, review, question);
     await openReview(page);
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await page.keyboard.press("Enter");
     await page
       .getByRole("textbox", { name: "Thread reply", exact: true })
@@ -188,7 +188,7 @@ test.describe("Line comments", () => {
     const review = await createWorkingCopy(biff);
     await startThread(biff, review, question);
     await openReview(page);
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
 
     // When resolve is pressed
     await page.keyboard.press("r");
@@ -202,7 +202,7 @@ test.describe("Line comments", () => {
     const review = await createWorkingCopy(biff);
     await resolveThread(biff, review, await startThread(biff, review, question));
     await openReview(page);
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
 
     // When unresolve is pressed
     await page.keyboard.press("u");
@@ -216,7 +216,7 @@ test.describe("Line comments", () => {
     const review = await createWorkingCopy(biff);
     await startThread(biff, review, question);
     await openReview(page);
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await page.keyboard.press("Enter");
     // And focus is outside the reply box
     await page.getByRole("button", { name: "Back to file comments", exact: true }).focus();
@@ -233,7 +233,7 @@ test.describe("Line comments", () => {
     const review = await createWorkingCopy(biff);
     await resolveThread(biff, review, await startThread(biff, review, question));
     await openReview(page);
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await page.keyboard.press("Enter");
     // And focus is outside the reply box
     await page.getByRole("button", { name: "Back to file comments", exact: true }).focus();
@@ -270,7 +270,7 @@ test.describe("Line comments", () => {
     const review = await createWorkingCopy(biff);
     await startThread(biff, review, question);
     await openReview(page);
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await page.keyboard.press("Enter");
     await page
       .getByRole("textbox", { name: "Thread reply", exact: true })
@@ -278,7 +278,7 @@ test.describe("Line comments", () => {
 
     // When the reader closes the whole dialog and reopens it
     await page.getByRole("button", { name: "Close file comments", exact: true }).click();
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
 
     // Then the embedded reply still has its draft
     await expect(page.getByRole("textbox", { name: "Thread reply", exact: true })).toHaveValue(
@@ -292,7 +292,7 @@ test.describe("Line comments", () => {
     await startThread(biff, review, question);
     await openReview(page);
     await holdRequests(page, "review.replyToThread");
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await page.keyboard.press("Enter");
     await page.getByRole("textbox", { name: "Thread reply", exact: true }).fill("Pending reply");
 
@@ -557,7 +557,7 @@ test.describe("Line comments", () => {
     await startThread(biff, review, question);
     await startThread(biff, review, secondQuestion);
     await openReview(page);
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await expect(page.locator(".file-comment-thread")).toHaveCount(2);
 
     // When the second root is opened from the list
@@ -700,7 +700,7 @@ test.describe("Line comments", () => {
     await startThread(biff, review, secondQuestion);
     await openReview(page);
     const held = await holdRequests(page, "review.saveCommentReads");
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await expect(page.locator(".file-comment-thread").first()).toBeFocused();
 
     // When Space completes the first thread
@@ -835,7 +835,7 @@ test.describe("Line comments", () => {
     await startThread(biff, review, question);
     await startThread(biff, review, secondQuestion);
     await openReview(page);
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await page.locator(".file-comment-thread").filter({ hasText: question }).click();
     await page.getByRole("textbox", { name: "Thread reply", exact: true }).fill("My answer");
 
