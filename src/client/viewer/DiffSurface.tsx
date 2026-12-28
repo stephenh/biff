@@ -187,13 +187,19 @@ function createEditor<Type extends EditorType>(
 }
 
 /**
- * Draw line numbers smaller than the code, which leaves the code more width.
+ * Draw line numbers smaller and dimmer than the code, which leaves the code more width.
  *
  * The numbers keep the code's line height, so aligning them to the top of the line centers them
  * beside its first row of text.
  */
 export const lineNumberCSS = `
   [data-line-number-content] { font-size: max(11px, 0.6em); vertical-align: top; }
+  [data-column-number][data-line-type="change-addition"] {
+    color: color-mix(in lab, var(--diffs-addition-base) 75%, var(--diffs-bg));
+  }
+  [data-column-number][data-line-type="change-deletion"] {
+    color: color-mix(in lab, var(--diffs-deletion-base) 75%, var(--diffs-bg));
+  }
 `;
 
 /**

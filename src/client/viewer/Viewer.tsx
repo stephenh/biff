@@ -468,16 +468,18 @@ export function Viewer(props: ViewerProps): JSX.Element {
   const dividerCSS = useMemo(() => semanticDividerCSS(file), [file]);
   const reviewedCSS = useMemo(() => {
     const rules: string[] = [];
+    // The line numbers beside the reviewed code, which dim with it.
+    const numbers: string[] = [];
     for (const hunk of progress.hunks.filter(
       (entry) => entry.fileIndex === index && progress.reviewed(entry),
     )) {
       // Source line numbers remain stable when Pierre hydrates omitted context.
       for (let row = hunk.start; row <= hunk.end; row++) {
         const location = lineLocation(file, row);
-        if (location)
-          rules.push(
-            `[data-line="${location.line}"][data-line-type="change-${location.side === "LEFT" ? "deletion" : "addition"}"]`,
-          );
+        if (!location) continue;
+        const type = `[data-line-type="change-${location.side === "LEFT" ? "deletion" : "addition"}"]`;
+        rules.push(`[data-line="${location.line}"]${type}`);
+        numbers.push(`[data-column-number="${location.line}"]${type} > [data-line-number-content]`);
       }
     }
     const accents: string[] = [];
@@ -496,7 +498,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
           );
       }
     }
-    return `${rules.length ? `${rules.join(",")} { box-shadow: inset -4px 0 #6caa87; opacity: .58; }` : ""}\n${accents.length ? `${accents.join(",")} { box-shadow: inset 3px 0 #c599e8; --biff-history-width: 3px; }` : ""}`;
+    return `${rules.length ? `${rules.join(",")} { box-shadow: inset -4px 0 #6caa87; opacity: .58; }\n${numbers.join(",")} { opacity: .58; }` : ""}\n${accents.length ? `${accents.join(",")} { box-shadow: inset 3px 0 #c599e8; --biff-history-width: 3px; }` : ""}`;
   }, [progress.hunks, progress.reviewed, index, file, historicalHunks]);
   // Approving and rendering need only this browser's approvals, hunks, and import source. The server's
   // classification job feeds background totals and GitHub's Viewed checkbox, so the file never waits for it.
