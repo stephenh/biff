@@ -22,7 +22,7 @@ test.describe("File comments", () => {
         "Find test",
         "Freeze",
         "Follow-ups (0)",
-        "Comments (2/4)",
+        "File comments (2 unread)",
       ]);
   });
 
@@ -30,7 +30,7 @@ test.describe("File comments", () => {
     // Given a file with a multi-message thread
     await openReview(page, biff);
     // When its comments list opens
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     const thread = page.locator(".file-comment-thread").filter({ hasText: "Orphaned discussion" });
     const root = await thread.locator(":scope > .file-comment-message").boundingBox();
     const reply = await thread.locator(".file-comment-replies .file-comment-message").boundingBox();
@@ -39,8 +39,12 @@ test.describe("File comments", () => {
     expect(reply!.x).toBeGreaterThan(root!.x);
   });
 
-  test("file navigation occupies 77.5% of the shared bar", async ({ page, biff }) => {
-    // Given the loaded file bar
+  test("file navigation occupies 77.5% of the shared bar in a wide window", async ({
+    page,
+    biff,
+  }) => {
+    // Given a window where the controls fit in the other 22.5%
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await openReview(page, biff);
     // When its navigation area is measured
     const bar = await page
@@ -72,7 +76,7 @@ test.describe("File comments", () => {
     // Given a loaded PR with comments across files
     await openReview(page, biff);
     // When file comments opens
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
 
     // Then only the modal title is rendered as a heading
     await expect(
@@ -83,7 +87,7 @@ test.describe("File comments", () => {
   test("the comment count and shortcuts sit above the comments", async ({ page, biff }) => {
     // Given file comments is open
     await openReview(page, biff);
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
 
     // When the summary and comments positions are measured
     const tools = await page.locator(".file-comments-tools").boundingBox();
@@ -100,7 +104,7 @@ test.describe("File comments", () => {
     // Given current and outdated discussions with a reply
     await openReview(page, biff);
     // When the comments browser opens
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     // Then preview prose keeps its reading size at every thread depth
     expect(
       await page
@@ -112,7 +116,7 @@ test.describe("File comments", () => {
   test("reply composers use the review prose reading size", async ({ page, biff }) => {
     // Given the comments browser
     await openReview(page, biff);
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     // When a thread opens for reply
     await page.keyboard.press("Enter");
     // Then composing is as readable as the published comment

@@ -39,7 +39,7 @@ test.describe("GitHub comment publication", () => {
     await page.getByRole("button", { name: "Biff menu", exact: true }).click();
     await page.getByRole("link", { name: "Working Copies", exact: true }).click();
     await page.goBack();
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     // Then exactly one preview contains the published text
     await expect(
       page.locator(".file-comment-thread").filter({ hasText: "Immediate inline comment" }),
@@ -86,7 +86,7 @@ test.describe("GitHub comment publication", () => {
     });
 
     // When file comments opens
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
 
     // Then the comment is listed once
     await expect(

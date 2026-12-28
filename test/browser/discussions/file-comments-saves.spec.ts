@@ -17,7 +17,7 @@ test.describe("File comments", () => {
       message: "Reply rejected",
     });
     // And an unsent reply
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await page.keyboard.press("Enter");
     await page
       .getByRole("combobox", { name: "Thread reply", exact: true })
@@ -30,7 +30,7 @@ test.describe("File comments", () => {
     await page.getByRole("button", { name: "Close activity", exact: true }).click();
     // And the comments dialog is closed and the thread reopened
     await page.getByRole("button", { name: "Close file comments", exact: true }).click();
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await page.keyboard.press("Enter");
 
     // Then the failed text remains available after reopening the thread
@@ -50,7 +50,7 @@ test.describe("File comments", () => {
       (input) => input.id === threadId(ids.current),
     );
     // And file comments is focused on that thread
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
 
     // When the reader resolves it, moves down, and resolves the next thread
     await page.keyboard.press("r");
@@ -71,7 +71,7 @@ test.describe("File comments", () => {
     // Given the first write is held on its way to the server
     await openReview(page, biff);
     const held = await holdRequests(page, "pr.resolveThread");
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "Back to file comments", exact: true }).focus();
 
@@ -93,13 +93,13 @@ test.describe("File comments", () => {
     // Given a held resolution request
     await openReview(page, biff);
     const held = await holdRequests(page, "pr.resolveThread");
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     // And a thread has been optimistically resolved
     await page.keyboard.press("r");
 
     // When the comments modal is closed and reopened, its count already reflecting the resolution
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
 
     // Then the unresolved server snapshot does not undo the pending collapse
     await expect(
@@ -137,7 +137,7 @@ test.describe("File comments", () => {
     await openReview(page, biff);
     const held = await holdRequests(page, "pr.resolveThread");
     // And a resolution has been started
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await page.keyboard.press("r");
     await held.waitForHeld(1);
 
@@ -158,7 +158,7 @@ test.describe("File comments", () => {
   test("a refresh failure does not roll back an acknowledged save", async ({ page, biff }) => {
     // Given the resolution can save but its follow-up refresh will fail
     await openReview(page, biff);
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await failRequests(page, "pr.conversation", "Refresh unavailable");
 
     // When the resolution is acknowledged and the refresh fails
@@ -180,7 +180,7 @@ test.describe("File comments", () => {
     // Given a held background write
     await openReview(page, biff);
     const held = await holdRequests(page, "pr.resolveThread");
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await page.keyboard.press("r");
 
     // When the browser checks whether it can unload the app
@@ -203,7 +203,7 @@ test.describe("File comments", () => {
     await openReview(page, biff);
     await biff.fakes.githubHolds.create.mutate({ method: "postComment" });
     // And a reply composed inside file comments
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await page.keyboard.press("Enter");
     await page
       .getByRole("combobox", { name: "Thread reply", exact: true })
@@ -230,7 +230,7 @@ test.describe("File comments", () => {
       message: "Publication interrupted",
     });
     // And a reply is submitted from file comments
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await page.keyboard.press("Enter");
     await page
       .getByRole("combobox", { name: "Thread reply", exact: true })
@@ -258,7 +258,7 @@ test.describe("File comments", () => {
     // Given a submitted reply whose GitHub request is held
     await openReview(page, biff);
     const hold = await biff.fakes.githubHolds.create.mutate({ method: "postComment" });
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
     await page.keyboard.press("Enter");
     await page.getByRole("combobox", { name: "Thread reply", exact: true }).fill("First reply");
     await page.getByRole("button", { name: "Post to GitHub", exact: true }).click();

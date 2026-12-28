@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { expect, test, type Biff } from "../support/server";
 
 test.describe("file-toolbar", () => {
@@ -22,7 +23,7 @@ test.describe("file-toolbar", () => {
     await openReview(page, biff);
     await page.getByRole("button", { name: "More file controls" }).click();
     // When the reader chooses the comments
-    await page.getByRole("button", { name: "Comments (0/0)" }).click();
+    await page.getByRole("button", { name: "File comments (0 unread)" }).click();
     // Then the comments open
     await expect(page.getByRole("dialog", { name: /comments/i })).toBeVisible();
     // And the menu is closed
@@ -40,6 +41,50 @@ test.describe("file-toolbar", () => {
     // Then every control has the same vertical position
     await expect(fileTools(page)).toHaveCount(6);
     expect(await rowCount(page)).toBe(1);
+  });
+
+  test("the icons stay in place when the reader changes files", async ({ page, biff }) => {
+    // Given a review of a TypeScript file and a Markdown file
+    await createReview(biff, {
+      "first.ts": { after: "old();\n" },
+      "notes.md": { after: "Notes\n" },
+    });
+    // And an unread comment on the TypeScript file
+    await biff.fakes.comments.create.mutate({
+      alias,
+      author: "alice",
+      body: "Why?",
+      path: "first.ts",
+      line: 1,
+    });
+    // And a push that replaced the hunk after the reader saw it, so the hunk is now historical
+    const seen = page.waitForResponse(/review\.seeHunk/);
+    await openPage(page);
+    await seen;
+    await biff.fakes.pushes.create.mutate({
+      alias,
+      files: { "first.ts": { after: "new();\n" }, "notes.md": { after: "Notes\n" } },
+    });
+    await openPage(page);
+    await page.getByRole("button", { name: "Historical (1)" }).waitFor();
+    await page.getByRole("button", { name: "File comments (1 unread)" }).waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const before = await iconPositions(page);
+    // When the reader moves to a Markdown file without historical hunks or comments
+    await page.keyboard.press("l");
+    await page.getByRole("button", { name: "File comments (0 unread)" }).waitFor();
+    await expect(page.getByRole("button", { name: /^Historical/ })).toHaveCount(0);
+    // Then every icon after Historical, which came first, is where it was
+    expect(await iconPositions(page)).toEqual(before.slice(1));
+  });
+
+  test("Find test is disabled when Biff can't list tests in the file", async ({ page, biff }) => {
+    // Given a review of a Markdown file
+    await createReview(biff, { "notes.md": { after: "Notes\n" } });
+    // When the reader opens it
+    await openPage(page);
+    // Then Find test is visible but disabled
+    await expect(page.getByRole("button", { name: "Find test" })).toBeDisabled();
   });
 
   test.describe("on an iPad mini", () => {
@@ -81,9 +126,11 @@ test.describe("file-toolbar", () => {
   });
 });
 
+const alias = "example/project/12";
+
 /** The visible file controls, in either bar or in the open menu. */
 function fileTools(page: Page): Locator {
-  return page.locator(".file-tools > button:visible");
+  return page.locator(".file-tools button:visible");
 }
 
 /** Count the rows of file controls by their distinct vertical positions. */
@@ -94,20 +141,42 @@ async function rowCount(page: Page): Promise<number> {
   return new Set(tops).size;
 }
 
+/** The left edge of each icon in the row. */
+async function iconPositions(page: Page): Promise<number[]> {
+  return page
+    .locator(".file-tools svg")
+    .evaluateAll((icons) => icons.map((icon) => icon.getBoundingClientRect().left));
+}
+
 /**
  * Open a PR that changes a test file.
  *
- * Biff shows six file controls for it: Find, Symbols, Find test, Freeze, Follow-ups and Comments.
+ * Biff shows six file controls for it: Find, Symbols, Find test, Freeze, Follow-ups and File
+ * comments. The PR has no historical hunks, so Biff hides Historical.
  */
 async function openReview(page: Page, biff: Biff) {
+  await createReview(biff, { "greeting.test.ts": { after: 'test("greets", () => {});\n' } });
+  await openPage(page);
+}
+
+/**
+ * Create PR 12 with these files.
+ *
+ * The PR is the reader's own, so a comment by someone else starts unread.
+ */
+async function createReview(biff: Biff, files: Record<string, FileChange>) {
   await biff.fakes.pullRequests.create.mutate({
-    alias: "example/project/12",
+    alias,
     title: "Test the greeting",
     author: "reviewer",
     head: "a".repeat(40),
     base: "b".repeat(40),
-    files: { "greeting.test.ts": { after: 'test("greets", () => {});\n' } },
+    files,
   });
+}
+
+/** Open PR 12 and wait for the viewer to focus a line. */
+async function openPage(page: Page) {
   await page.goto("/pr/example/project/12");
   await page.locator("[data-biff-focused]").waitFor();
 }

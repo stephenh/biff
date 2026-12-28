@@ -196,7 +196,7 @@ test.describe("File comments", () => {
     // When the reader goes to code and reopens the same thread
     await page.keyboard.press("g");
     await page.getByRole("main", { name: "Diff reading surface" }).waitFor({ state: "visible" });
-    await page.getByRole("button", { name: /^Comments \(/ }).click();
+    await page.getByRole("button", { name: /^File comments \(/ }).click();
 
     // Then its original draft remains in the embedded thread
     await expect(page.getByRole("combobox", { name: "Thread reply", exact: true })).toHaveValue(

@@ -8,7 +8,7 @@ test.describe("File comments", () => {
     // Given current and outdated discussions on the same line
     await openReview(page, biff);
     // When file comments opens
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
 
     // Then both threads and their replies appear under the file
     await expect(
@@ -23,7 +23,7 @@ test.describe("File comments", () => {
     // Given a discussion on a file absent from the diff
     await openReview(page, biff);
     // When review-wide comments open
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await page.getByRole("button", { name: /^Entire review/ }).click();
 
     // Then the missing file keeps its own orphaned discussion group
@@ -52,7 +52,7 @@ test.describe("File comments", () => {
     // Given current discussions on two files and orphaned discussions on existing and missing files
     await openReview(page, biff);
     // When review-wide comments open
-    await page.getByRole("button", { name: "Comments (2/4)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     await page.getByRole("button", { name: /^Entire review/ }).click();
 
     // Then every current discussion appears before the orphaned discussions

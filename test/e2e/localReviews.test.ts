@@ -852,7 +852,7 @@ describe("localReviews", () => {
       await page.goto(
         `${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}?review=${review.id}`,
       );
-      await page.getByRole("button", { name: "Comments (1/1)", exact: true }).click();
+      await page.getByRole("button", { name: /^File comments \(/ }).click();
       await page.locator(".file-comment-thread").click();
       const reply = page.getByLabel("Thread reply", { exact: true });
       await reply.fill("Why");

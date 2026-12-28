@@ -128,7 +128,7 @@ test.describe("Comment scopes", () => {
     await page.goto("/pr/example/project/12/f/review.graphql");
 
     // When opening comments from the selected file's toolbar
-    await page.getByRole("button", { name: "Comments (2/3)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (0 unread)", exact: true }).click();
 
     // Then only that file's current and outdated discussion is shown
     await expect(page.locator(".file-comment-thread .markdown-text")).toHaveText([
@@ -147,7 +147,7 @@ test.describe("Comment scopes", () => {
     await comment(biff, { body: "A reply.", inReplyTo: root });
     await comment(biff, { body: "Another file's comment.", ...onSchema });
     await page.goto("/pr/example/project/12");
-    await page.getByRole("button", { name: "Comments (1/2)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (0 unread)", exact: true }).click();
 
     // When switching the modal to the entire review
     await page.getByRole("button", { name: "Entire review (2)", exact: true }).click();
@@ -166,7 +166,7 @@ test.describe("Comment scopes", () => {
     await comment(biff, { body: "Selected file.", ...onSchema });
     await comment(biff, { body: "Missing file.", path: "deleted.ts", originalLine: 1 });
     await page.goto("/pr/example/project/12/f/review.graphql");
-    await page.getByRole("button", { name: "Comments (1/3)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (0 unread)", exact: true }).click();
 
     // When switching the modal to the entire review
     await page.getByRole("button", { name: "Entire review (3)", exact: true }).click();
@@ -182,7 +182,7 @@ test.describe("Comment scopes", () => {
   test("comments can switch back to only this file", async ({ page, biff }) => {
     // Given the modal showing comments from the whole review
     await openTwoFileComments(page, biff);
-    await page.getByRole("button", { name: "Comments (1/2)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (0 unread)", exact: true }).click();
     await page.getByRole("button", { name: "Entire review (2)", exact: true }).click();
 
     // When the reader restores the file-local scope
@@ -195,7 +195,7 @@ test.describe("Comment scopes", () => {
   test("reopening comments defaults back to this file", async ({ page, biff }) => {
     // Given a modal previously switched to the whole review
     await openTwoFileComments(page, biff);
-    await page.getByRole("button", { name: "Comments (1/2)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (0 unread)", exact: true }).click();
     await page.getByRole("button", { name: "Entire review (2)", exact: true }).click();
     await page.getByRole("button", { name: "Close review comments", exact: true }).click();
 
@@ -219,7 +219,7 @@ test.describe("Comment scopes", () => {
     await page.goto("/pr/example/project/12/f/settings.json");
 
     // When opening the selected file's empty comment list
-    await page.getByRole("button", { name: "Comments (0/1)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (0 unread)", exact: true }).click();
 
     // Then the modal explains that this file has no comments
     await expect(page.getByText("No comments on this file.", { exact: true })).toBeVisible();
@@ -231,7 +231,7 @@ test.describe("Comment scopes", () => {
   }) => {
     // Given a reply draft in another file's thread opened from the review-wide list
     await openTwoFileComments(page, biff);
-    await page.getByRole("button", { name: "Comments (1/2)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (0 unread)", exact: true }).click();
     await page.getByRole("button", { name: "Entire review (2)", exact: true }).click();
     await page.locator(".file-comment-thread").filter({ hasText: "Another file." }).click();
     await page
@@ -251,7 +251,7 @@ test.describe("Comment scopes", () => {
   test("l switches file comments to the entire review", async ({ page, biff }) => {
     // Given file-local comments with another file's discussion available
     await openTwoFileComments(page, biff);
-    await page.getByRole("button", { name: "Comments (1/2)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (0 unread)", exact: true }).click();
 
     // When the reader moves right between scopes
     await page.keyboard.press("l");
@@ -266,7 +266,7 @@ test.describe("Comment scopes", () => {
   test("h switches review-wide comments back to this file", async ({ page, biff }) => {
     // Given comments showing the entire review
     await openTwoFileComments(page, biff);
-    await page.getByRole("button", { name: "Comments (1/2)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (0 unread)", exact: true }).click();
     await page.keyboard.press("l");
 
     // When the reader moves left between scopes
@@ -284,7 +284,7 @@ test.describe("Comment scopes", () => {
     await createPullRequest(biff);
     await comment(biff, { body: "Another file's comment.", ...onReviews });
     await page.goto("/pr/example/project/12/f/settings.json");
-    await page.getByRole("button", { name: "Comments (0/1)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (0 unread)", exact: true }).click();
 
     // When switching to the review, back to the empty file, and to the review again
     await page.keyboard.press("l");
@@ -308,7 +308,7 @@ test.describe("Comment scopes", () => {
     await page.goto("/pr/example/project/12");
 
     // When opening the comments modal
-    await page.getByRole("button", { name: "Comments (1/2)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (0 unread)", exact: true }).click();
 
     // Then both scope labels expose unresolved thread totals without counting replies again
     await expect(
@@ -316,25 +316,24 @@ test.describe("Comment scopes", () => {
     ).toHaveText(["This file (1)", "Entire review (2)"]);
   });
 
-  test("the comments toolbar shows this file's count against the whole review", async ({
+  test("the comments button counts only the current file's unread threads", async ({
     page,
     biff,
   }) => {
-    // Given two threads and a reply on one file, and one thread on a second file
+    // Given two unread threads on the first file, one of them with a reply
     await createPullRequest(biff);
-    const root = await comment(biff, { body: "Root comment.", ...onReviews });
-    await comment(biff, { body: "A reply.", inReplyTo: root });
-    await comment(biff, { body: "Another file.", ...onSchema });
-    await comment(biff, { body: "Another thread.", ...onReviews });
+    const root = await comment(biff, { author: "alice", body: "Root comment.", ...onReviews });
+    await comment(biff, { author: "alice", body: "A reply.", inReplyTo: root });
+    await comment(biff, { author: "alice", body: "Another thread.", ...onReviews });
+    // And one unread thread on the second file
+    await comment(biff, { author: "alice", body: "Another file.", ...onSchema });
     await page.goto("/pr/example/project/12");
-    await page.getByRole("button", { name: "Comments (2/3)", exact: true }).waitFor();
-
-    // When navigating to the second file
+    await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).waitFor();
+    // When the reader moves to the second file
     await page.keyboard.press("l");
-
-    // Then the file count changes while the review total stays the same
-    await expect(page.getByRole("button", { name: /^Comments \(/ })).toHaveAccessibleName(
-      "Comments (1/3)",
+    // Then the button counts the second file's thread
+    await expect(page.getByRole("button", { name: /^File comments \(/ })).toHaveAccessibleName(
+      "File comments (1 unread)",
     );
   });
 
@@ -354,7 +353,7 @@ test.describe("Comment scopes", () => {
     await page.goto("/pr/example/project/12");
 
     // When opening the file's comments
-    await page.getByRole("button", { name: "Comments (1/2)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (0 unread)", exact: true }).click();
 
     // Then each scope counts only its unresolved threads
     await expect(
@@ -362,26 +361,7 @@ test.describe("Comment scopes", () => {
     ).toHaveText(["This file (1)", "Entire review (2)"]);
   });
 
-  test("the comments toolbar excludes resolved threads and replies", async ({ page, biff }) => {
-    // Given a resolved thread with a reply and an unresolved thread on this file
-    await createPullRequest(biff);
-    const resolved = await comment(biff, { body: "Resolved root.", ...onReviews });
-    await biff.fakes.threads.update.mutate({ alias, root: resolved, resolved: true });
-    await comment(biff, { body: "Resolved reply.", inReplyTo: resolved });
-    await comment(biff, { body: "Open here.", ...onReviews });
-    // And another unresolved thread on a different file
-    await comment(biff, { body: "Open elsewhere.", ...onSchema });
-
-    // When the review opens
-    await page.goto("/pr/example/project/12");
-
-    // Then the toolbar counts only the two unresolved threads
-    await expect(page.getByRole("button", { name: /^Comments \(/ })).toHaveAccessibleName(
-      "Comments (1/2)",
-    );
-  });
-
-  test("resolving a thread updates toolbar counts before its save finishes", async ({
+  test("resolving a thread updates the scope counts before its save finishes", async ({
     page,
     biff,
   }) => {
@@ -389,17 +369,16 @@ test.describe("Comment scopes", () => {
     await openTwoFileComments(page, biff, "Resolve me.");
     // And the resolution request is held
     const held = await holdRequests(page, "pr.resolveThread");
-    await page.getByRole("button", { name: "Comments (1/2)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (0 unread)", exact: true }).click();
 
-    // When resolving the selected thread and closing the modal before acknowledgement
+    // When the reader resolves the selected thread
     await page.keyboard.press("r");
     await activity(page, "Activity: Saving (1)").waitFor();
-    await page.getByRole("button", { name: "Close file comments", exact: true }).click();
 
-    // Then the toolbar immediately reflects the remaining unresolved thread
-    await expect(page.getByRole("button", { name: /^Comments \(/ })).toHaveAccessibleName(
-      "Comments (0/1)",
-    );
+    // Then both scopes count only the threads that are still unresolved
+    await expect(
+      page.getByRole("group", { name: "Comment scope", exact: true }).getByRole("button"),
+    ).toHaveText(["This file (0)", "Entire review (1)"]);
     await held.waitForHeld(1);
     await held.release();
   });
@@ -413,7 +392,7 @@ test.describe("Comment scopes", () => {
       message: "Could not resolve thread.",
     });
     await page.goto("/pr/example/project/12");
-    await page.getByRole("button", { name: "Comments (1/1)", exact: true }).click();
+    await page.getByRole("button", { name: "File comments (0 unread)", exact: true }).click();
 
     // When the server rejects the optimistic resolution
     await page.keyboard.press("r");
