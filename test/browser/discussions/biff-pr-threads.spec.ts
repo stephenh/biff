@@ -710,8 +710,13 @@ test.describe("Biff threads on a PR", () => {
     await page.getByRole("button", { name: "Ask AI" }).click();
     const dialog = page.getByRole("dialog", { name: "AI conversation" });
     await dialog.getByText("Claude's answer").waitFor();
+    // The diff viewer can replace the line between Playwright finding the preview and measuring it.
+    // The measurement is then null, so measure the new preview.
+    let preview: { y: number } | null = null;
+    await expect
+      .poll(async () => (preview = await line.locator("[data-biff-comment-preview]").boundingBox()))
+      .not.toBeNull();
     // Then the dialog sits 8px below the text, where the preview starts
-    const preview = await line.locator("[data-biff-comment-preview]").boundingBox();
     expect((await dialog.boundingBox())!.y - preview!.y).toBeCloseTo(8, 0);
   });
 
