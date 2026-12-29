@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "../support/server";
 import { holdRequests } from "../support/requests";
 
@@ -537,6 +538,7 @@ test.describe("Touch review", () => {
     });
     const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
     await page.goto(`/mobile/${session.id}`);
+    await waitForCode(page, 3);
     // When the reviewer scrolls the heading to the top with the third hunk below it
     await page
       .getByRole("article")
@@ -562,6 +564,7 @@ test.describe("Touch review", () => {
     });
     const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
     await page.goto(`/mobile/${session.id}`);
+    await waitForCode(page, 3);
     // When the heading reaches a quarter of the way down the pane
     await page.getByRole("region", { name: "File hunks" }).evaluate((pane) => {
       const heading = pane.querySelectorAll("article")[1];
@@ -582,6 +585,7 @@ test.describe("Touch review", () => {
     });
     const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
     await page.goto(`/mobile/${session.id}`);
+    await waitForCode(page, 2);
     // And the reviewer navigates to the second hunk
     await page.getByRole("button", { name: "Next hunk" }).tap();
     await page.getByText("Hunk 2 of 2").waitFor();
@@ -591,3 +595,14 @@ test.describe("Touch review", () => {
     await expect(page.getByText("Hunk 1 of 2")).toBeVisible();
   });
 });
+
+/**
+ * Wait until every hunk shows its code.
+ *
+ * The hunks first appear without their code, so they are short enough to all fit in the pane. If a
+ * test scrolls at that point, the pane can't move. Biff then gets no scroll event and never selects
+ * another hunk.
+ */
+async function waitForCode(page: Page, hunks: number) {
+  await expect(page.getByRole("article").locator("[data-content]")).toHaveCount(hunks);
+}

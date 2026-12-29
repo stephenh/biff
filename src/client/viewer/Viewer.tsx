@@ -1014,13 +1014,13 @@ export function Viewer(props: ViewerProps): JSX.Element {
     if (hunk) update((current) => placeAtHunk(current, structure, hunk));
   }, [files, progress, alias, props.focus]);
 
-  /** Navigate immediately; saving the reviewed file must not block further navigation. */
-  function markViewedAndMove(direction: 1 | -1) {
-    if (!props.review) return;
-    const fileIndex = index;
-    const next = index + direction;
-    if (next >= 0 && next < files.length) selectFile(next);
-    progress.saveFile(fileIndex, true);
+  /** Approve the current file and open the next one, without waiting for the save. */
+  function markViewedAndMove() {
+    // `saveFile` returns true as soon as it starts the save, so the next file opens right away. It
+    // returns false, and approves nothing, while Biff is still loading the review's earlier approvals
+    // or identifying its hunks. Stay on this file then, so the reader can see it isn't approved.
+    if (!progress.saveFile(index, true)) return;
+    if (index + 1 < files.length) selectFile(index + 1);
   }
 
   /** File state is derived from text hunks and explicit non-text review units. */
@@ -1330,47 +1330,47 @@ export function Viewer(props: ViewerProps): JSX.Element {
     nextLine: always(() => moveLine(1)),
     previousLine: always(() => moveLine(-1)),
     openHistorical: once(openHistorical),
-    markFileReviewed: once(() => markViewedAndMove(1)),
+    markFileReviewed: once(markViewedAndMove),
     previousFile: always(() => moveFile(-1)),
     nextFile: always(() => moveFile(1)),
   };
 
-  // Register again after every render, as the previous 28-dependency effect nearly did. Window
-  // listeners run in registration order, and the shell's go-to sequences also use n and r, so the
-  // viewer stays after listeners that mount or re-register in between.
-  useEffect(() => {
-    /** Leave native controls and text selection shortcuts alone. */
-    function onKeyDown(event: KeyboardEvent) {
-      const origin = event.composedPath()[0];
-      const rephrasePending =
-        rephrasePendingAt.current !== undefined &&
-        performance.now() - rephrasePendingAt.current < 1000;
-      if (!event.repeat) rephrasePendingAt.current = undefined;
-      const command = viewerKeyCommand(event, {
-        ...features,
-        pickerOpen: Boolean(
-          filePicker || fileCommentsOpen || lineThreadPicker || symbolPicker || testPickerOpen,
-        ),
-        searchOpen,
-        followUpsOpen,
-        editing: editing.loading || Boolean(fileEdit),
-        fileSearchOpen,
-        referenceOpen: Boolean(frozen || historical),
-        overlays: {
-          comment: Boolean(document.querySelector("[data-comment-overlay]")),
-          popover: Boolean(document.querySelector("[popover]:popover-open")),
-          dialog: Boolean(document.querySelector("dialog[open]")),
-          ariaDialog: Boolean(document.querySelector('[role="dialog"]:not([popover])')),
-        },
-        filePrepared: preparedFile.current === file,
-        matched: matchesShortcut(event, shortcuts, rephrasePending ? "r" : undefined),
-        fromButton: origin instanceof Element && Boolean(origin.closest("button")),
-        canExpandUnmodified: !file.isPartial || Boolean(props.loadDiffFiles),
-        rephrasePending,
-      });
-      if (command) keyCommands[command](event);
-    }
+  /** Run the viewer's shortcuts, leaving native controls and text selection shortcuts alone. */
+  const onKeyDown = useStableCallback((event: KeyboardEvent) => {
+    const origin = event.composedPath()[0];
+    const rephrasePending =
+      rephrasePendingAt.current !== undefined &&
+      performance.now() - rephrasePendingAt.current < 1000;
+    if (!event.repeat) rephrasePendingAt.current = undefined;
+    const command = viewerKeyCommand(event, {
+      ...features,
+      pickerOpen: Boolean(
+        filePicker || fileCommentsOpen || lineThreadPicker || symbolPicker || testPickerOpen,
+      ),
+      searchOpen,
+      followUpsOpen,
+      editing: editing.loading || Boolean(fileEdit),
+      fileSearchOpen,
+      referenceOpen: Boolean(frozen || historical),
+      overlays: {
+        comment: Boolean(document.querySelector("[data-comment-overlay]")),
+        popover: Boolean(document.querySelector("[popover]:popover-open")),
+        dialog: Boolean(document.querySelector("dialog[open]")),
+        ariaDialog: Boolean(document.querySelector('[role="dialog"]:not([popover])')),
+      },
+      filePrepared: preparedFile.current === file,
+      matched: matchesShortcut(event, shortcuts, rephrasePending ? "r" : undefined),
+      fromButton: origin instanceof Element && Boolean(origin.closest("button")),
+      canExpandUnmodified: !file.isPartial || Boolean(props.loadDiffFiles),
+      rephrasePending,
+    });
+    if (command) keyCommands[command](event);
+  });
 
+  // Register again after every render, even though `onKeyDown` never changes. Window listeners run in
+  // registration order, and the shell's go-to sequences also use n and r. Registering again keeps the
+  // viewer's listener after any listener that mounted or registered again since the last render.
+  useEffect(() => {
     /** Shift+D restores the toggle state when either key is released. */
     function onKeyUp(event: KeyboardEvent) {
       if (unmodifiedPress.current && (event.code === "KeyU" || event.key === "Shift")) {
@@ -1402,6 +1402,10 @@ export function Viewer(props: ViewerProps): JSX.Element {
       update((current) => updateReveal(current, { deletionPeek: false }));
     }
 
+    // React can show a new render before it runs this effect. `onKeyDown` is a stable callback, so the
+    // listener from the previous render already runs the new render's code. I.e. the reader sees the
+    // "File reviewed" button become enabled and presses Shift+L. The previous render's code would
+    // still see unloaded progress and ignore the key press.
     const unregister = registerShortcuts(shortcuts, onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", endDeletionPeek);

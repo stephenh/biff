@@ -102,6 +102,26 @@ test.describe("Viewed files", () => {
     await expect(page.getByLabel("Current file")).toHaveText("review.graphql");
   });
 
+  test("Shift+L stays on the current file while the saved progress is loading", async ({
+    page,
+    biff,
+  }) => {
+    // Given a PR whose saved progress is still loading
+    await createPullRequest(biff);
+    const held = await holdRequests(page, "review.approvals");
+    await page.goto("/pr/example/project/12");
+    await held.waitForHeld(1);
+    await expect(page.getByLabel("Current file")).toHaveText("reviews.ts");
+
+    // When the reader presses Shift+L, and the saved progress then loads
+    await page.keyboard.press("Shift+L");
+    await held.release();
+
+    // Then the same file is open and ready to approve
+    await expect(page.getByRole("button", { name: "File reviewed", exact: true })).toBeEnabled();
+    await expect(page.getByLabel("Current file")).toHaveText("reviews.ts");
+  });
+
   test("Shift+L advances past an already-viewed file without clearing its mark", async ({
     page,
     biff,

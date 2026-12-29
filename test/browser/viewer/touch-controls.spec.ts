@@ -389,10 +389,14 @@ async function swipe(page: Page, distance: number) {
         touchPoints: [{ x: 500, y: start + (distance / drags) * (step / 10) }],
       });
     }
+    // When the last moves are fast, Chromium treats the drag as a flick and keeps scrolling after the
+    // finger lifts. Hold the finger still first, so the code scrolls by about `distance`. I.e. a busy
+    // machine can send the last moves 1ms apart, and a 100px drag then scrolls by over 400px.
+    await page.waitForTimeout(100);
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   }
-  // The code keeps moving briefly after the finger lifts, and Chromium drops wheel events until it
-  // stops. Wait for 10 frames in a row at the same position.
+  // The code can still move briefly after the finger lifts, and Chromium ignores wheel events until
+  // it stops. Wait for 10 frames in a row at the same position.
   await page.locator("main").evaluate(async (element) => {
     for (let still = 0, top = element.scrollTop; still < 10; still++) {
       await new Promise(requestAnimationFrame);

@@ -112,7 +112,11 @@ export function useHunkProgress(
     return matching;
   }
 
-  /** File actions are atomic batches of text and non-text review units. */
+  /**
+   * File actions are atomic batches of text and non-text review units.
+   *
+   * Returns false, and saves nothing, until the saved progress and the hunks are ready.
+   */
   function saveFile(fileIndex: number, value: boolean): boolean {
     const path = files[fileIndex]?.name;
     if (
