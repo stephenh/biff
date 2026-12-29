@@ -118,7 +118,9 @@ export default Plugin.define({
         read: () => biff.wait.query({ id: session.id }, { signal: stop.signal }),
         acknowledge: (version) =>
           biff.acknowledge.mutate({ id: session.id, version }, { signal: stop.signal }),
-        deliver: (prompt) => ctx.session.prompt(prompt),
+        // A synthetic message reaches the agent like a prompt, but the conversation shows only its
+        // description. A prompt would fill the reader's screen with the threads' JSON.
+        deliver: (prompt) => ctx.session.synthetic(prompt),
       })
         .catch((error: unknown) => {
           if (!stop.signal.aborted) console.error("Biff feedback delivery:", error);

@@ -3,12 +3,16 @@ import {
   type AgentSession,
   type SessionSummary,
 } from "../shared/agentSession";
+import { threadLocation, type ReviewThread } from "../shared/discussions/discussion";
 
 export interface FeedbackPrompt {
   sessionID: string;
   id: string;
   delivery: "steer";
+  /** The instructions and threads, which only the agent reads. */
   text: string;
+  /** The one line that OpenCode shows in the conversation instead of `text`. */
+  description: string;
 }
 
 /**
@@ -43,6 +47,9 @@ export async function forwardFeedback(options: {
         id: `msg_biff_${session.id}_${session.humanChangeVersion}`,
         delivery: "steer",
         text: `Biff review ${session.id}. Push delivery is active; do not run wait or ack. ${instructions}\n${JSON.stringify({ humanChangeVersion: session.humanChangeVersion, finished: session.finished, threads })}`,
+        description: session.finished
+          ? "Biff review finished"
+          : feedbackSummary(threads, session.acknowledged),
       });
       // Acknowledge the version this batch was read at, not feedback the reader added during
       // delivery.
@@ -50,4 +57,25 @@ export async function forwardFeedback(options: {
     }
     if (session.finished) return;
   }
+}
+
+/**
+ * One line that tells the reader which of their comments just reached the agent.
+ *
+ * I.e. `Biff comment on src/books.ts:12: Rename this`.
+ */
+export function feedbackSummary(threads: ReviewThread[], acknowledged: number): string {
+  // A batch repeats each changed thread in full, so count only the messages that are new to the agent.
+  const comments = threads
+    .flatMap((thread) => thread.messages.map((message) => ({ thread, message })))
+    .filter((entry) => entry.message.author === "user" && entry.message.sequence > acknowledged)
+    .sort((a, b) => a.message.sequence - b.message.sequence);
+  const latest = comments.at(-1);
+  // The reader can also resolve a thread or delete a comment, which sends the agent no new text.
+  if (!latest) return "Biff threads updated";
+
+  const { path, line } = threadLocation(latest.thread);
+  const count = comments.length > 1 ? `${comments.length} Biff comments, latest` : "Biff comment";
+  // OpenCode shows a single line, so join a comment's lines.
+  return `${count} on ${path}:${line}: ${latest.message.body.replace(/\s+/g, " ").trim()}`;
 }
