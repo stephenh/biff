@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { activity } from "../fixtures/activity";
-import { failRequests, holdRequests } from "../support/requests";
+import { failRequests, holdRequests, holdResponses } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
 
 test.describe("Review update notice", () => {
@@ -40,6 +40,29 @@ test.describe("Review update notice", () => {
     await biff.api.pr.conversation.query({ pr, refresh: true });
     // Then the open tab offers both new commits
     await expect(page.getByRole("button", { name: "2 new commits", exact: true })).toBeVisible();
+  });
+
+  test("a push that lands while the page checks for one still shows the notice", async ({
+    page,
+    biff,
+  }) => {
+    // Given a reader with an open PR
+    await createPullRequest(biff);
+    const seen = page.waitForResponse(
+      (response) => procedureOf(response.url()) === "review.seeHunk",
+    );
+    await page.goto("/pr/example/repo/1");
+    await seen;
+    // And a check that read the PR before the push, and whose answer is still on its way
+    const check = await holdResponses(page, "pr.pendingReview");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await check.answered;
+    // When someone pushes, and the reader returns to the tab before that answer arrives
+    await push(biff);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await check.release();
+    // Then the tab checks again and offers the new commit
+    await expect(page.getByRole("button", { name: "1 new commit", exact: true })).toBeVisible();
   });
 
   test("the stale comparison placeholder is removed from the reading surface", async ({
