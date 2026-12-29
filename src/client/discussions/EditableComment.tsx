@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Markdown } from "../ui/Markdown";
 import { backgroundWrite } from "../resources/backgroundWrite";
 
@@ -18,6 +18,25 @@ export function EditableComment(props: {
   const [body, setBody] = useState(props.body);
   const [saving, setSaving] = useState(false);
   const busy = saving || Boolean(props.locked);
+  const actions = useRef<HTMLDivElement>(null);
+
+  // When the editor closes, focus the message again so that the thread's keys keep working.
+  useEffect(() => {
+    if (!editing) return;
+    return () => {
+      const focused = document.activeElement;
+      // Escape removes the focused text box, and the browser then focuses the page. Keys pressed
+      // there never reach the dialog.
+      const lost = focused === document.body;
+      // React turns the Save and Cancel buttons into Edit and Delete, and the clicked one keeps
+      // focus. I.e. after Cancel, the next Space would press Delete.
+      const reused = actions.current?.contains(focused);
+      // A reader who moved elsewhere while the edit saved, such as to the reply box, stays there.
+      if (!lost && !reused) return;
+      const message = actions.current?.closest<HTMLElement>("[data-comment-message]");
+      message?.focus({ preventScroll: true });
+    };
+  }, [editing]);
 
   /** Server errors leave the original comment and unsaved text available; Activity offers Retry. */
   function save(remove = false) {
@@ -42,7 +61,7 @@ export function EditableComment(props: {
   return (
     <>
       {props.own && (
-        <div className="comment-edit-actions">
+        <div ref={actions} className="comment-edit-actions">
           {editing ? (
             <>
               <button disabled={busy || !body.trim()} onClick={() => save()}>
@@ -55,6 +74,7 @@ export function EditableComment(props: {
           ) : (
             <>
               <button
+                data-edit-comment
                 disabled={busy}
                 onClick={() => {
                   setBody(props.body);
@@ -77,6 +97,13 @@ export function EditableComment(props: {
           value={body}
           disabled={busy}
           onChange={(event) => setBody(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+            // Cancel only the edit. Escape would otherwise also close the thread's dialog.
+            event.preventDefault();
+            event.stopPropagation();
+            setEditing(false);
+          }}
         />
       ) : (
         <Markdown body={props.body} hideImages={props.hideImages} />

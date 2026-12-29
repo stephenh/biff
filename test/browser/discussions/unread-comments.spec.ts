@@ -352,7 +352,7 @@ test.describe("Unread comment inbox", () => {
     await inline.focus();
 
     // When resolving updates immediately, then fails after closing
-    await page.keyboard.press("r");
+    await page.keyboard.press("Shift+R");
     await held.waitForHeld(1);
     await expect(inline).toHaveAttribute("data-resolved", "");
     await page.getByRole("button", { name: "Close review comments", exact: true }).click();

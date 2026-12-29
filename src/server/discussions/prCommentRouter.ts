@@ -38,7 +38,8 @@ export const prCommentRouter = {
     }),
 
   /**
-   * Resolve or reopen a GitHub review thread, or "complete" it after reading.
+   * Resolve or reopen a GitHub review thread, or "complete" it after reading. Only tabs from older
+   * releases complete a thread.
    *
    * Completing resolves only a thread the reader started and may resolve, then marks its displayed
    * messages, `keys`, read. A reply the reader hadn't loaded stays unread. Answers with the
@@ -51,6 +52,10 @@ export const prCommentRouter = {
         pr: PullRequestRef,
         id: CommentText,
         "resolved?": "boolean",
+        // A tab loaded from an older release sends `complete` with `resolved: true` when the reader
+        // presses Space on a thread. The server must still honor `complete`: `resolved` alone would
+        // resolve other people's threads. Newer tabs never send it.
+        // Delete `complete` once the reader has reloaded every tab from before 2026-12-29.
         "complete?": "boolean",
         keys: ReadKeys,
       }),

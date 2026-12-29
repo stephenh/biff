@@ -78,9 +78,9 @@ export function usePullRequestDiscussion(
   }
 
   /** Biff threads and GitHub threads each save their resolution to their own owner. */
-  function resolveComment(thread: LineThread, resolved: boolean, complete = false) {
+  function resolveComment(thread: LineThread, resolved: boolean) {
     if (thread.id.startsWith("local:")) local.resolveThread(thread, resolved);
-    else resolveConversationThread(pr, conversation, thread, resolved, complete);
+    else resolveConversationThread(pr, conversation, thread, resolved);
   }
 
   /** Attach the published thread being re-anchored at the open composer's line. */

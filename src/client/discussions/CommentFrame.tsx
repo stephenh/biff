@@ -1,5 +1,4 @@
 import {
-  createContext,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -11,9 +10,6 @@ import type { CommentSelection } from "./lineComments";
 import { commentOverlayStyle, sourceLineBounds } from "./commentOverlayStyle";
 import { ModalActivityContext, ModalBusyContext } from "../ui/ModalHeader";
 import { diffContainer } from "../viewer/diffViewport";
-
-/** The shared browser supplies actions backed by its optimistic thread state. */
-export const EmbeddedThreadActions = createContext<ReactNode>(null);
 
 /**
  * Show a thread in a dialog, inside file comments, or below the mobile diff.
@@ -33,7 +29,6 @@ export function CommentFrame(props: {
   const dialog = useRef<HTMLDialogElement>(null);
   const setModalBusy = useContext(ModalBusyContext);
   const setModalActivity = useContext(ModalActivityContext);
-  const threadActions = useContext(EmbeddedThreadActions);
   const embedded = props.selection.embedded;
   const activityKeys = props.activityKeys.filter((key) => key !== undefined);
   const joinedKeys = activityKeys.join("\n");
@@ -89,18 +84,15 @@ export function CommentFrame(props: {
     const previous = document.activeElement;
     element?.showModal();
     // Focus after opening so the native dialog does not select the close button instead.
-    // Existing threads start in reading mode. Space acknowledges; typing in Reply stays native.
-    const reader = props.composer.current
-      ?.closest("[data-comment-overlay], .comment-detail")
-      ?.querySelector<HTMLElement>('[data-comment-message][data-selected="true"]');
-    const target = reader ?? props.composer.current;
-    target?.focus({ preventScroll: true });
-    // `.focus()` puts the caret at offset 0. Move it to the end so the reader types after
-    // the prefilled text.
-    if (!reader && props.selection.initialBody && props.composer.current) {
-      const end = props.composer.current.value.length;
-      props.composer.current.setSelectionRange(end, end);
-    }
+    // Existing threads start in reading mode, where keys such as Space and R act on the thread.
+    // The reader starts in the reply box only if they opened the thread to reply.
+    const reader = props.selection.replying
+      ? undefined
+      : props.composer.current
+          ?.closest("[data-comment-overlay], .comment-detail")
+          ?.querySelector<HTMLElement>('[data-comment-message][data-selected="true"]');
+    if (reader) reader.focus({ preventScroll: true });
+    else focusComposer(props.composer.current);
     return () => {
       element?.close();
       if (element && previous instanceof HTMLElement && previous.isConnected) previous.focus();
@@ -123,7 +115,6 @@ export function CommentFrame(props: {
         }}
       >
         {props.children}
-        {threadActions}
       </section>
     );
 
@@ -155,4 +146,12 @@ export function CommentFrame(props: {
       {props.children}
     </dialog>
   );
+}
+
+/** Focus a comment's text box so that the reader types after any text already in it. */
+export function focusComposer(composer: HTMLTextAreaElement | null): void {
+  if (!composer) return;
+  composer.focus({ preventScroll: true });
+  // `.focus()` puts the caret at offset 0, before a prefilled suggestion or an unsent draft.
+  composer.setSelectionRange(composer.value.length, composer.value.length);
 }

@@ -53,9 +53,9 @@ test.describe("File comments", () => {
     await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
 
     // When the reader resolves it, moves down, and resolves the next thread
-    await page.keyboard.press("r");
+    await page.keyboard.press("Shift+R");
     await page.keyboard.press("j");
-    await page.keyboard.press("r");
+    await page.keyboard.press("Shift+R");
 
     // Then the file's next thread, the orphaned one, can reach the server independently
     await expect.poll(() => resolvedOnGitHub(biff, ids.orphaned)).toBe(true);
@@ -72,11 +72,10 @@ test.describe("File comments", () => {
     await openReview(page, biff);
     const held = await holdRequests(page, "pr.resolveThread");
     await page.getByRole("button", { name: /^File comments \(/ }).click();
-    await page.keyboard.press("Enter");
-    await page.getByRole("button", { name: "Back to file comments", exact: true }).focus();
 
-    // When the reader resolves and immediately reopens the same thread
-    await page.keyboard.press("r");
+    // When the reader resolves a thread, opens it, and presses u to undo the resolution
+    await page.keyboard.press("Shift+R");
+    await page.keyboard.press("Enter");
     await page.keyboard.press("u");
     await page.keyboard.press("Escape");
 
@@ -95,7 +94,7 @@ test.describe("File comments", () => {
     const held = await holdRequests(page, "pr.resolveThread");
     await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
     // And a thread has been optimistically resolved
-    await page.keyboard.press("r");
+    await page.keyboard.press("Shift+R");
 
     // When the comments modal is closed and reopened, its count already reflecting the resolution
     await page.keyboard.press("Escape");
@@ -119,7 +118,7 @@ test.describe("File comments", () => {
     });
     // And the reader has attempted to resolve a thread
     await page.keyboard.press("Shift+C");
-    await page.keyboard.press("r");
+    await page.keyboard.press("Shift+R");
     await activity(page, "Activity: 1 operation needs attention").click();
     await page.getByText("Temporary save failure", { exact: true }).waitFor();
 
@@ -138,7 +137,7 @@ test.describe("File comments", () => {
     const held = await holdRequests(page, "pr.resolveThread");
     // And a resolution has been started
     await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
-    await page.keyboard.press("r");
+    await page.keyboard.press("Shift+R");
     await held.waitForHeld(1);
 
     // When the reader closes the modal and navigates away before completion
@@ -165,7 +164,7 @@ test.describe("File comments", () => {
     const refresh = page.waitForResponse(
       (response) => response.url().includes("/api/trpc/pr.conversation") && !response.ok(),
     );
-    await page.keyboard.press("r");
+    await page.keyboard.press("Shift+R");
     await refresh;
     // File comments shows the conversation's activity, including its failed refresh, while it is open.
     await activity(page, "Activity: 1 operation needs attention").waitFor();
@@ -181,7 +180,7 @@ test.describe("File comments", () => {
     await openReview(page, biff);
     const held = await holdRequests(page, "pr.resolveThread");
     await page.getByRole("button", { name: "File comments (2 unread)", exact: true }).click();
-    await page.keyboard.press("r");
+    await page.keyboard.press("Shift+R");
 
     // When the browser checks whether it can unload the app
     // Then the pending write requests an unsaved-work warning
@@ -283,7 +282,7 @@ test.describe("File comments", () => {
     await openReview(page, biff);
     await holdRequests(page, "pr.resolveThread");
     await page.keyboard.press("Shift+C");
-    await page.keyboard.press("r");
+    await page.keyboard.press("Shift+R");
     const modal = page.getByRole("dialog", { name: "File comments", exact: true });
     await modal.getByRole("button", { name: "Activity: Saving (1)", exact: true }).waitFor();
 

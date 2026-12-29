@@ -3,8 +3,9 @@ import type { CommentSelection, LineThread } from "./lineComments";
 import type { CodeLocation } from "../navigation/navigation";
 import { useActivity } from "../resources/activity";
 import { ModalActivityContext, ModalBusyContext, ModalHeader } from "../ui/ModalHeader";
-import { commentShortcuts, messageShortcuts } from "../app/shortcutDefinitions";
-import { EmbeddedThreadActions } from "./CommentFrame";
+import { commentShortcuts } from "../app/shortcutDefinitions";
+import { threadShortcuts } from "./CommentMessages";
+import { canSetResolved, ResolutionButton, resolutionShortcuts } from "./ThreadResolution";
 import { CommentAuthor } from "./CommentAuthor";
 import { ThreadLabel } from "./ThreadLabel";
 import { MovedTag } from "./CommentHeader";
@@ -45,7 +46,6 @@ export function FileComments(props: {
   onRetry?(): void;
   onNewComment?(): void;
   onRead?(thread: LineThread): void;
-  onComplete?(thread: LineThread): void;
   onGoToCode?(line: CodeLocation): void;
   onReply(selection: CommentSelection): void;
   onResolve?(thread: LineThread, resolved: boolean): void;
@@ -154,52 +154,22 @@ export function FileComments(props: {
   }, [active, activeId, inThread, reviewWide]);
 
   /**
-   * Resolve or reopen a thread at once.
+   * Resolve a thread in the list at once, and keep its row selected.
    *
-   * The owner saves it in the background, and the reader can move on or undo meanwhile.
+   * The owner saves it in the background, and the reader can move on meanwhile.
    */
-  function resolveThread(target: LineThread | undefined, resolved: boolean) {
-    if (
-      !target ||
-      !props.onResolve ||
-      target.resolved === resolved ||
-      !(resolved ? target.canResolve : target.canReopen)
-    )
-      return;
-    if (resolved) {
-      // Keep the row selected in unread-only lists while acknowledging the displayed comments.
-      setVisited((current) => new Set([...current, target.id]));
-      if (!inThread) {
-        // Collapsing removes the Resolve button. Move focus first so navigation stays in the dialog.
-        const index = threads.findIndex((thread) => thread.id === target.id);
-        dialog.current
-          ?.querySelector<HTMLButtonElement>(`[data-comment-index="${index}"]`)
-          ?.focus({ preventScroll: true });
-      }
-    }
-    props.onResolve(target, resolved);
-  }
-
-  /** Bind each action to its own thread, regardless of keyboard selection. */
-  function resolutionAction(target: LineThread) {
-    if (!props.onResolve || target.resolved === undefined) return null;
-    return (
-      <button
-        title={
-          target.kind === "general" ? "Personal Biff state; does not change GitHub" : undefined
-        }
-        disabled={!(target.resolved ? target.canReopen : target.canResolve)}
-        onClick={() => resolveThread(target, !target.resolved)}
-      >
-        {target.kind === "general"
-          ? target.resolved
-            ? "Reopen comment"
-            : "Resolve comment"
-          : target.resolved
-            ? "Unresolve thread"
-            : "Resolve thread"}
-      </button>
-    );
+  function resolveThread(target: LineThread) {
+    if (!props.onResolve || !canSetResolved(target, true)) return;
+    // Resolving marks the thread's messages read, and the Unread filter hides read threads. Count
+    // this thread as visited so that its row stays in the list.
+    setVisited((current) => new Set([...current, target.id]));
+    // A resolved row has no Resolve button. Focus the row before the button disappears, so that the
+    // next key still reaches the dialog.
+    const index = threads.findIndex((thread) => thread.id === target.id);
+    dialog.current
+      ?.querySelector<HTMLButtonElement>(`[data-comment-index="${index}"]`)
+      ?.focus({ preventScroll: true });
+    props.onResolve(target, true);
   }
 
   /** Return to the list ready for the next thread, without dismissing the comments browser. */
@@ -208,13 +178,14 @@ export function FileComments(props: {
     setSelected(threads[Math.min(threads.length - 1, index + 1)]?.id ?? target.id);
   }
 
-  /** Open a thread inside this dialog; replying selects the next thread in the list. */
-  function openThread(target: LineThread) {
+  /** Open a thread in this dialog. Replying or resolving selects the next thread in the list. */
+  function openThread(target: LineThread, replying = false) {
     props.onReply({
       line: target.location,
       threadId: target.id,
       embedded: true,
       reviewWide,
+      replying,
       onSubmitted: () => submitted(target),
     });
   }
@@ -256,21 +227,25 @@ export function FileComments(props: {
           if (!event.repeat) props.onGoToCode?.(codeLocation!);
           return;
         }
-        if (event.key === "r" || (inThread && event.key === "u")) {
+        // `CommentMessages` handles an open thread's own keys.
+        if (inThread) return;
+        if ((event.key === "r" || event.key === "R") && thread) {
+          // Without this, the browser would also type the "r" into the reply box.
           event.preventDefault();
-          if (!event.repeat) resolveThread(thread, event.key === "r");
+          if (event.repeat) return;
+          if (event.key === "r") openThread(thread, true);
+          else resolveThread(thread);
           return;
         }
-        if (inThread) return;
         if (event.key === " " && props.onRead && thread) {
-          // Leave native controls alone; Space completes only the focused thread row.
+          // Space on a button or link must still activate it, so only act when a thread's row has
+          // focus.
           if (!(event.target instanceof Element) || !event.target.closest(".file-comment-thread"))
             return;
           event.preventDefault();
           if (event.repeat) return;
           setVisited((current) => new Set([...current, thread.id]));
-          if (thread.id.startsWith("comment-") && props.onComplete) props.onComplete(thread);
-          else props.onRead(thread);
+          props.onRead(thread);
           setSelected(threads[Math.min(threads.length - 1, active + 1)]?.id);
           return;
         }
@@ -380,7 +355,7 @@ export function FileComments(props: {
                   thread={thread}
                   index={index}
                   selected={index === active}
-                  resolution={resolutionAction(thread)}
+                  onResolve={props.onResolve && (() => resolveThread(thread))}
                   onFocus={() => setSelected(thread.id)}
                   onOpen={() => openThread(thread)}
                 />
@@ -391,15 +366,7 @@ export function FileComments(props: {
       </div>
       <ModalBusyContext value={setThreadBusy}>
         <ModalActivityContext value={setThreadActivityKeys}>
-          <EmbeddedThreadActions
-            value={
-              thread?.resolved !== undefined && props.onResolve ? (
-                <div className="file-comment-detail-actions">{resolutionAction(thread)}</div>
-              ) : null
-            }
-          >
-            {props.threadContent}
-          </EmbeddedThreadActions>
+          {props.threadContent}
         </ModalActivityContext>
       </ModalBusyContext>
     </dialog>
@@ -412,7 +379,8 @@ function FileCommentCard(props: {
   /** The thread's position in the visible list, which keyboard focus targets. */
   index: number;
   selected: boolean;
-  resolution: ReactNode;
+  /** Resolve this card's thread, even if the keyboard selection is on another card. */
+  onResolve?(): void;
   onFocus(): void;
   onOpen(): void;
 }) {
@@ -489,7 +457,7 @@ function FileCommentCard(props: {
                 : "No replies yet")}
           </span>
           <div className="file-comment-actions">
-            {props.resolution}
+            {props.onResolve && <ResolutionButton thread={thread} onResolve={props.onResolve} />}
             <button onClick={props.onOpen}>
               {thread.kind ? "Open comment →" : "Open thread →"}
             </button>
@@ -565,9 +533,9 @@ export function groupFileComments(
 /**
  * List the shortcuts that work in the comments dialog right now, for its help disclosure.
  *
- * The list view moves between threads and scopes; an open thread moves between its messages.
- * r and u only appear when the focused thread can change that way, and Escape is hidden while a
- * save holds the dialog open.
+ * The list view moves between threads and scopes. An open thread adds `g` to the keys from
+ * `threadShortcuts`. `R` or `u` appears only when the reader may make that change. Escape is hidden
+ * while a save holds the dialog open.
  */
 export function fileCommentShortcuts(state: {
   inThread: boolean;
@@ -585,27 +553,16 @@ export function fileCommentShortcuts(state: {
       ? commentShortcuts.filter(
           (shortcut) => !state.reviewOnly || !["h", "l"].includes(shortcut.keys),
         )
-      : messageShortcuts),
+      : threadShortcuts(thread, state.busy)),
     ...(!state.inThread && state.canRead
-      ? [{ keys: "Space", description: "Mark read, resolve own GitHub thread, and advance" }]
+      ? [{ keys: "Space", description: "Mark thread read and advance" }]
+      : []),
+    ...(!state.inThread && thread ? [{ keys: "r", description: "Open thread and reply" }] : []),
+    // The list ignores `u`, so its help offers no key for a resolved thread.
+    ...(!state.inThread && state.canResolve && thread && !thread.resolved
+      ? resolutionShortcuts(thread)
       : []),
     ...(state.canGoToCode ? [{ keys: "g", description: "Go to code" }] : []),
-    ...(state.canResolve && thread?.canResolve && !thread.resolved
-      ? [
-          {
-            keys: "r",
-            description: thread.kind === "general" ? "Resolve comment in Biff" : "Resolve thread",
-          },
-        ]
-      : []),
-    ...(state.inThread && state.canResolve && thread?.canReopen && thread.resolved
-      ? [
-          {
-            keys: "u",
-            description: thread.kind === "general" ? "Reopen comment in Biff" : "Unresolve thread",
-          },
-        ]
-      : []),
     ...(!state.busy
       ? [
           {

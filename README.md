@@ -137,7 +137,7 @@ Your comment goes straight into that OpenCode conversation. The agent pushes its
 
 ### 8. Vim-Style Shortcuts Everywhere
 
-`j/k` for up/down in tables, `h/l` for left/right across files in the PR or tabs in a table, `space` to mark hunks as review or comments as read, `n/p` for next/preview unreviewed hunk, `r` to resolve comments, and many more.
+`j/k` for up/down in tables, `h/l` for left/right across files in the PR or tabs in a table, `space` to mark hunks as reviewed or comments as read, `n/p` for next/previous unreviewed hunk, `r` to reply to a comment, `R` to resolve it, `e` to edit your own, and many more.
 
 Every page has a `?` icon which shows the keyboard shortcuts, which are vim/Linear inspired. On a touch screen, Biff hides this icon, but you can still press `?` on an attached keyboard. Without a keyboard, tap the **…** at the right end of a review’s bottom bar to list its shortcuts.
 

@@ -64,9 +64,9 @@ export function PullRequestComments(props: {
     (active?.threadId === "general" ? generalDiscussionThread() : undefined);
 
   /** Local and GitHub threads retain their own permission and persistence contracts. */
-  function resolve(thread: LineThread, resolved: boolean, complete = false) {
+  function resolve(thread: LineThread, resolved: boolean) {
     if (thread.id.startsWith("local:")) props.local?.resolveThread(thread, resolved);
-    else resolveConversationThread(props.pr, props.conversation, thread, resolved, complete);
+    else resolveConversationThread(props.pr, props.conversation, thread, resolved);
   }
 
   /** Opening a conversation does not acknowledge its unread messages. */
@@ -137,7 +137,6 @@ export function PullRequestComments(props: {
         if (thread.id.startsWith("local:") && props.local) props.local.markRead(thread);
         else reads.markRead(thread);
       }}
-      onComplete={(thread) => resolve(thread, true, true)}
       onReply={open}
       onResolve={resolve}
       onClose={props.onClose}

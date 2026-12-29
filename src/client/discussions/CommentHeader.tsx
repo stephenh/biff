@@ -1,8 +1,8 @@
 import { useId, type ReactElement, type ReactNode } from "react";
 import type { ReviewLine } from "../../shared/discussions/discussion";
 import { ModalHeader } from "../ui/ModalHeader";
-import { messageShortcuts } from "../app/shortcutDefinitions";
-import type { ThreadMarker } from "./lineComments";
+import { threadShortcuts } from "./CommentMessages";
+import type { LineThread, ThreadMarker } from "./lineComments";
 
 /**
  * Keep the location in the comments browser and mobile header.
@@ -12,7 +12,8 @@ import type { ThreadMarker } from "./lineComments";
 export function CommentHeader(props: {
   line: ReviewLine;
   status?: ReactNode;
-  hasMessages: boolean;
+  /** The open thread, or undefined for a new comment. The dialog's help lists the thread's keys. */
+  thread?: LineThread;
   busy: boolean;
   outdated?: boolean;
   moved?: boolean;
@@ -69,7 +70,7 @@ export function CommentHeader(props: {
         activityKeys={props.activityKeys}
         onClose={props.onClose}
         shortcuts={[
-          ...(props.hasMessages ? messageShortcuts : []),
+          ...threadShortcuts(props.thread, props.busy),
           ...(!props.busy ? [{ keys: "Escape", description: "Close" }] : []),
         ]}
       />

@@ -2,6 +2,7 @@ import { CommentOverlay } from "./CommentOverlay";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { useCommentReads } from "./useCommentReads";
 import { useDiscussionDrafts } from "./useDiscussionDraft";
+import { resolveOpenThread } from "./ThreadResolution";
 import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import type { useConversation } from "./useConversation";
@@ -18,7 +19,7 @@ export function GitHubCommentThread(props: {
   reads: ReturnType<typeof useCommentReads>;
   onClose(): void;
   conversation: ReturnType<typeof useConversation>;
-  onResolve?(thread: LineThread, resolved: boolean): void;
+  onResolve(thread: LineThread, resolved: boolean): void;
   onReanchor?(): void;
 }) {
   const replyTo = props.thread.kind ? undefined : props.thread.comments[0].id;
@@ -77,7 +78,7 @@ export function GitHubCommentThread(props: {
       onClose={props.onClose}
       onSaveComment={publish}
       onCommentChanged={props.conversation.refresh}
-      onResolve={(resolved) => props.onResolve?.(props.thread, resolved)}
+      onResolve={(resolved) => resolveOpenThread(props.thread, resolved, props)}
       onReanchor={props.onReanchor}
     />
   );
