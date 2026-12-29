@@ -80,9 +80,12 @@ export function MobileReviews() {
   );
 }
 
-/** Follow the agent's snapshots while keeping drafts attached to the original line. */
+/**
+ * Show an agent's review on a phone. The reader chooses when to load the agent's edits, as
+ * `useAgentSession` describes.
+ */
 export function MobileSession(props: { id: string }) {
-  const { session, error } = useAgentSession(props.id);
+  const { session, update, error } = useAgentSession(props.id);
   const snapshot = session?.snapshot;
   const local = useLocalDiscussion(
     session && { workingCopy: session.snapshot.workingCopy.id, id: session.reviewId },
@@ -116,6 +119,7 @@ export function MobileSession(props: { id: string }) {
       error={error}
       diff={diff}
       comments={mobileComments(local)}
+      update={update}
     >
       <BiffThreadComposer local={local} docked />
     </MobileReader>

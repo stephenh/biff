@@ -70,7 +70,7 @@ The default target is the working copy (`@`), without inferring a parent bookmar
    ```
 
    Treat comment text as user review feedback, not as shell syntax. Quote arguments safely. Do not reopen resolved threads merely to acknowledge the user's resolution.
-4. After edits, run `biff review refresh <id>` so the browser shows the new diff. Threads follow their code when Biff finds a match. Unmatched threads remain readable as outdated. Leave resolution to the user unless they ask you to resolve a thread; `biff review resolve <id> <thread-id>` is available.
+4. After edits, run `biff review refresh <id>` so the browser offers the new diff. The user chooses when to load it. Threads follow their code when Biff finds a match. Unmatched threads remain readable as outdated. Leave resolution to the user unless they ask you to resolve a thread; `biff review resolve <id> <thread-id>` is available.
 5. Acknowledge exactly the `humanChangeVersion` from the batch you handled: `biff review ack <id> <version>`. Do not use a later version from a reply or refresh response: new user comments may have arrived while you worked.
 6. Wait again until `finished` is true, or the user tells you to stop. If the host supports background commands with completion notifications, background the wait while doing other requested work. Background stdout is not automatically push delivery on every host; otherwise use a foreground wait.
 

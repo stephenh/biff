@@ -25,6 +25,11 @@ export interface FakeWorkingCopy {
   selected: Revision;
   /** Each changed file by path, in the order the patch lists them. */
   files: Record<string, FileChange>;
+  /**
+   * The files in each amended commit, keyed by its old commit ID. A reader can still have that
+   * commit's diff open.
+   */
+  amended: Record<string, Record<string, FileChange>>;
   /** The diff from `base` to `selected`, derived from `files` unless a test wrote its own. */
   patch: string;
   /** The commit below `selected`, with its own change. A review names it `@-`. */
@@ -105,6 +110,10 @@ export class FakeWorkingCopyProvider implements WorkingCopyProvider {
         options.description ?? "Change",
       ),
       files: options.files,
+      // jj can still read a commit after an amend replaces it.
+      amended: previous
+        ? { ...previous.amended, [previous.selected.commit_id]: previous.files }
+        : {},
       patch: options.patch ?? gitPatch(options.files),
       ...(options.parent && {
         parent: {
@@ -187,7 +196,7 @@ export class FakeWorkingCopyProvider implements WorkingCopyProvider {
         ? copy.files
         : commit === copy.parent?.revision.commit_id
           ? copy.parent.files
-          : undefined;
+          : copy.amended[commit];
     if (!files) throw new Error(`Revision not found: ${commit}`);
     const file = files[path];
     if (!file) throw new Error(`File not found in this change: ${path}`);

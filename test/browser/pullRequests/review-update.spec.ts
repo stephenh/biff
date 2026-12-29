@@ -351,8 +351,8 @@ async function savePendingReview(
  * draft then reports a head or base newer than the one the page shows. This is what a reader sees
  * when a push lands while the review loads.
  *
- * It also waits for the viewer to save the focused hunk as seen. The notice does nothing
- * while a save is in flight, so a click that raced that save would be ignored.
+ * It also waits for the viewer to save the focused hunk as seen. The notice does nothing while a
+ * save is in flight, so a click that raced that save would be ignored.
  */
 async function openBehind(page: Page, biff: Biff, update: () => Promise<unknown>): Promise<void> {
   const before = await biff.fakes.pullRequests.read.query({ alias: "example/repo/1" });

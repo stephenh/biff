@@ -16,6 +16,7 @@ import { prCommentRouter } from "../discussions/prCommentRouter";
 import { pendingReviewRouter } from "../discussions/pendingReviewRouter";
 import { prFileRouter } from "./prFileRouter";
 import { procedure, router } from "../trpc/init";
+import { CommitSha } from "../trpc/schemas";
 import { findAliasReviewId, PullRequestRef } from "../trpc/refs";
 import type {
   CachedRead,

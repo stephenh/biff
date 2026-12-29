@@ -236,7 +236,8 @@ export function saveThreadChanges(
 
 /**
  * Wake attached agents and browser streams. Call it after a discussion change commits, or after an
- * agent session starts, refreshes or finishes.
+ * agent session starts, refreshes or finishes. Also call it when Biff finds a new head or base for a
+ * PR.
  */
 export function notifyDiscussion(storage: Storage): void {
   for (const listener of listeners(storage)) listener();
