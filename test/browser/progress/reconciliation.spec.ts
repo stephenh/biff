@@ -103,7 +103,10 @@ test.describe("Review reconciliation", () => {
     await expect(preparingFiles(page).locator(".activity-failure")).toHaveCount(0);
   });
 
-  test("a different comparison cannot unlock the displayed file", async ({ page, biff }) => {
+  test("the open diff stays readable when a push arrives while Biff prepares its files", async ({
+    page,
+    biff,
+  }) => {
     // Given a PR that changes one file
     await biff.fakes.pullRequests.create.mutate({
       alias: "example/repo/1",
@@ -120,15 +123,12 @@ test.describe("Review reconciliation", () => {
     });
     await biff.api.pr.openDiff.query({ pr: { repo: "example/repo", number: 1 } });
 
-    // When the older displayed comparison's status check answers
+    // When the server answers the held status check with the newer head
     await held.release();
 
-    // Then the viewer asks for a refresh instead of treating the stale diff as ready
-    await activity(page, /Activity: .*attention/).click();
-    await expect(page.locator(".activity-failure")).toHaveText(
-      "This review comparison changed. Refresh the page to load the latest diff.",
-    );
-    await expect(page.locator("[data-line]")).toHaveCount(0);
+    // Then the open diff still shows its code after Activity reports the push
+    await activity(page, /Activity: .*attention/).waitFor();
+    await expect(page.locator('[data-line][data-line-type="change-addition"]')).toHaveText("new");
   });
 
   test("a local review has no server job to poll", async ({ page, biff }) => {

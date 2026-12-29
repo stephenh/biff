@@ -15,7 +15,7 @@ import { requireReviewSnapshot, findOrCreateReview } from "../reviews/reviews";
 import { readSnapshot } from "../reviews/reviewSnapshots";
 import { StaleWorkingTree } from "../workingCopies/gitWorkingCopyProvider";
 import { createHash } from "node:crypto";
-import { parsePatchFiles, type FileDiffLoadedFiles } from "@pierre/diffs";
+import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import { findByMarker, publicationMarker } from "../github/githubClient";
 import type { Services } from "../daemon/services";
 import { anchorComment, commentHunks } from "../../shared/discussions/commentHunks";
@@ -26,7 +26,10 @@ export type DiscussionSource =
   | { alias: string; repo: string; number: number }
   | { alias: string; workingCopy: string };
 
-export type ThreadSources = Pick<Services, "storage" | "github" | "fileSources" | "workingCopies">;
+export type ThreadSources = Pick<
+  Services,
+  "storage" | "threadSync" | "fileSources" | "workingCopies"
+>;
 
 /** A new Biff thread on lines of one side of a reviewed file, recorded against the comparison the reader saw. */
 export interface NewThread {
@@ -62,7 +65,8 @@ export async function createThread(
  *
  * For a local comment, the caller records the reader's change so attached agents wake.
  * For a private question, it saves the first AI run in the same write as the thread.
- * Anchors include both source versions, so a changed PR base cannot silently move a comment.
+ * The anchor records the head and base commits of the reader's diff, so `ThreadSync` can find the
+ * commented code again after either one changes.
  */
 export async function prepareThread(
   services: ThreadSources,
@@ -73,15 +77,14 @@ export async function prepareThread(
   { saved: Discussion } | { append(discussion: StoredDiscussion): ReviewThread | undefined }
 > {
   const storage = services.storage;
-  const { path, side, line, commitId } = input;
-  // Recognize a retry before checking the anchor: the PR may have moved on since the first attempt saved it.
+  const { path, side, line, commitId, baseCommitId } = input;
+  // Recognize a retry before reading any files. The first attempt may have saved the thread, and the
+  // retry must return that thread even if a read would now fail.
+  // I.e. the agent edited the working copy's file after the first attempt.
   if (input.submissionId !== undefined) {
     const saved = await readDiscussion(storage, source.alias);
     if (hasSubmittedMessage(saved.threads, input.submissionId, kind)) return { saved };
   }
-  if ("repo" in source && input.baseCommitId === undefined)
-    throw new Error("Invalid comment text or anchor");
-  const baseCommitId = input.baseCommitId;
   await requireReviewSnapshot(storage, source.alias, commitId);
   const endLine = commentEndLine(line, input.endLine);
 
@@ -111,17 +114,16 @@ export async function prepareThread(
       if (!(error instanceof StaleWorkingTree) || !hunk) throw error;
     }
   } else {
-    const review = await services.github.pullRequestDiff(source.repo, source.number, "all");
-    if (review.pr.head.sha !== commitId || review.pr.base.sha !== baseCommitId)
-      throw new Error("The PR changed. Refresh before saving this comment.");
-    hunk = anchorComment(
-      await commentHunks(review.patch),
-      { path, side, line, body: "" },
-      endLine,
-    ).anchor;
-    const file = parsePatchFiles(review.patch)
-      .flatMap((patch) => patch.files)
-      .find((entry) => entry.name === path);
+    // A local review can leave out its base. A PR comment needs one to ask GitHub for the diff.
+    if (baseCommitId === undefined) throw new Error("Invalid comment text or anchor");
+    // Read the diff between the two commits in the reader's tab, not the PR's newest diff. The author
+    // can push while the reader writes, and then the same line number can hold different code.
+    // I.e. the reader comments on line 1, and a push moves that code to line 2.
+    // The next `ThreadSync` refresh looks for the code in the newest diff and moves the thread.
+    // Don't compare the base with the PR's current one, because a push to the base branch moves it.
+    const diff = await services.threadSync.hunks(source.repo, baseCommitId, commitId);
+    hunk = anchorComment(diff, { path, side, line, body: "" }, endLine).anchor;
+    const file = diff.files.find((entry) => entry.name === path);
     if (!file) throw new Error("File is not in this PR diff");
     contents = await services.fileSources.contents(
       source.repo,

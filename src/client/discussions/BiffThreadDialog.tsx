@@ -6,7 +6,12 @@ import {
 } from "../../shared/discussions/discussion";
 import { InsightActions, InsightDraft, type InsightControls } from "../insights/InsightActions";
 import type { ReviewRef } from "../../server/trpc/refs";
-import type { CommentSelection, LineThread, ThreadMarker } from "./lineComments";
+import {
+  comparisonKey,
+  type CommentSelection,
+  type LineThread,
+  type ThreadMarker,
+} from "./lineComments";
 import type { useCommentReads } from "./useCommentReads";
 import { activityKeys } from "../resources/activityKeys";
 import { reviewAlias } from "../../shared/reviewAlias";
@@ -35,6 +40,8 @@ export function BiffThreadDialog(props: {
   alias: string;
   selection: CommentSelection;
   thread?: ReviewThread;
+  /** A coding agent receives each reply as soon as Biff saves it. */
+  agentAttached: boolean;
   /** The reader's GitHub login, which tells their messages from other people's GitHub replies. */
   viewer?: string;
   outdated: boolean;
@@ -79,6 +86,10 @@ export function BiffThreadDialog(props: {
       : undefined,
   ];
 
+  // A local review keeps its own labels, because its page already says that an agent is connected.
+  const toAgent = props.agentAttached && props.followUpReview && "repo" in props.followUpReview;
+  const saveLabel = toAgent ? "Send to agent" : "Save local comment";
+
   /** Failed saves/publications keep the Biff thread and draft available; Activity offers Retry. */
   function act(action: "save" | "publish") {
     const thread = props.readThread;
@@ -88,7 +99,7 @@ export function BiffThreadDialog(props: {
       label:
         action === "publish"
           ? `Publish local thread · ${props.selection.line.path}:${props.selection.line.line}`
-          : `${insight ? aiAction : "Save local comment"} · ${props.selection.line.path}:${props.selection.line.line}`,
+          : `${insight ? aiAction : saveLabel} · ${props.selection.line.path}:${props.selection.line.line}`,
       send: async () => {
         setBusy(true);
         try {
@@ -149,7 +160,9 @@ export function BiffThreadDialog(props: {
       {insight
         ? aiAction
         : props.followUpReview && "repo" in props.followUpReview
-          ? "Reply in Biff"
+          ? toAgent
+            ? "Send to agent"
+            : "Reply in Biff"
           : props.selection.docked
             ? "Send"
             : "Save locally"}
@@ -223,8 +236,8 @@ export function BiffThreadDialog(props: {
               />
               {insight && !props.outdated && props.thread && message.author === "agent" && (
                 <InsightDraft
-                  pr={insight.pr}
-                  thread={props.thread}
+                  insight={insight}
+                  line={props.selection.line}
                   message={message}
                   onClose={props.onClose}
                 />
@@ -318,6 +331,7 @@ export function biffLineThread(
     id: options.id,
     marker: biffMarker(entry, options.viewer),
     location: options.location,
+    comparison: comparisonKey(entry.attachment ?? entry.anchor),
     outdated: options.outdated,
     moved:
       entry.kind === "insight" &&

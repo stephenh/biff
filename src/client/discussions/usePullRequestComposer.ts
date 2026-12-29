@@ -11,7 +11,8 @@ import { useStableCallback } from "../ui/reactHooks";
 import { inReview, useDiscussionDrafts, type DiscussionDraftEntry } from "./useDiscussionDraft";
 
 /**
- * Ask AI about a PR line, post a GitHub comment, or add a comment to the pending review.
+ * Compose a comment on a PR line. The reader can ask AI, send the comment to the PR's coding agent,
+ * post it to GitHub, or add it to the pending review.
  *
  * Each line and thread keeps its own unsent text, so closing a composer and opening another does
  * not lose either. A saved review comment opens with its saved text. While a saved review comment
@@ -135,13 +136,23 @@ export function usePullRequestComposer(options: {
       active === selection && bodyEntry === entry,
   );
 
-  /** An empty composer switches to private drafting. A written question goes straight to Claude. */
+  // While an agent is attached to the PR, private comments go to that agent, not to a new Claude
+  // conversation. A line with an unsent AI question keeps Ask AI, because the reader can reopen that
+  // question only through Ask AI.
+  const askTarget =
+    options.local.agentAttached && active && !options.local.hasQuestion(active.line)
+      ? ("agent" as const)
+      : ("ai" as const);
+
+  /** Send the text to `askTarget`. With an empty composer, open the AI question composer instead. */
   async function ask() {
     if (!active) return;
     if (!body.trim()) options.local.startQuestion(active);
     else {
       const submissionId = bodyEntry?.id ?? fallbackAskId(active);
-      await options.local.ask(active, body, submissionId, () => stillEditing(active, bodyEntry));
+      if (askTarget === "agent") await options.local.create(active, body, submissionId);
+      else
+        await options.local.ask(active, body, submissionId, () => stillEditing(active, bodyEntry));
       if (bodyEntry) drafts.acknowledge(bodyKey);
       if (!stillEditing(active, bodyEntry)) return;
     }
@@ -167,11 +178,13 @@ export function usePullRequestComposer(options: {
     saveReviewComment: () => save(false),
     deleteReviewComment,
     ask,
+    askTarget,
   };
 }
 
-// An unedited `initialBody` has no draft entry. Keep one submission ID per selection so
-// retrying Ask AI cannot post the question twice, even after starting another AI question.
+// An unedited `initialBody` has no draft entry. Keep one submission ID per selection, so
+// retrying Ask AI or Send to agent cannot post the text twice, even after the reader starts another
+// AI question.
 const fallbackAskIds = new WeakMap<CommentSelection, string>();
 
 /** Return a stable submission ID for an unedited composer selection. */

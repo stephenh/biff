@@ -7,6 +7,11 @@ export interface Discussion {
   version: number;
   threads: ReviewThread[];
   commentReads?: string[];
+  /**
+   * Whether a coding agent receives each Biff comment as soon as the reader posts it. It can change
+   * without a new `version`.
+   */
+  agentAttached: boolean;
 }
 
 export interface ReviewMessage {

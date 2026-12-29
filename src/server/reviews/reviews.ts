@@ -73,11 +73,12 @@ export function recordPullRequest(
 }
 
 /**
- * The review of a single commit, which an agent session on that commit keeps as its own.
+ * Record an agent session's commit on its review, and return the review's ID.
  *
- * A bookmark's review comes from `findOrCreateLocalReview`; a single commit has none. Naming it like any local
- * review lets the browser show its discussion, and recording the commit lets comments on it pass
- * `requireReviewSnapshot`. A refreshed session passes its existing `id` to keep the same review.
+ * A session on a single commit gets a new review. A session on a PR passes the PR's review as `id`,
+ * and a refreshed session passes its existing review. Naming it like any local review lets the
+ * browser show its discussion, and recording the commit lets comments on it pass
+ * `requireReviewSnapshot`.
  */
 export function commitReview(
   storage: Storage,

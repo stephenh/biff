@@ -1,16 +1,18 @@
 import { useState } from "react";
 import {
   runActive,
-  threadLocation,
   type AgentRun,
+  type ReviewLine,
   type ReviewMessage,
-  type ReviewThread,
 } from "../../shared/discussions/discussion";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { usePendingReview } from "../discussions/usePendingReview";
 
 export interface InsightControls {
   pr: PullRequestRef;
+  /** The open diff's head and base commits, where a drafted review comment goes. */
+  commitId: string;
+  baseCommitId?: string;
   activityKey: string;
   control(action: "cancel" | "retry"): void;
 }
@@ -39,8 +41,9 @@ export function InsightActions(props: { run: AgentRun; control: InsightControls[
 }
 
 interface DraftProps {
-  pr: PullRequestRef;
-  thread: ReviewThread;
+  insight: InsightControls;
+  /** The thread's line in the open diff. */
+  line: ReviewLine;
   message: ReviewMessage;
   onClose(): void;
 }
@@ -78,8 +81,9 @@ export function InsightDraft(props: DraftProps) {
 
 /** Join the existing pending review only when the reader explicitly saves the edited text. */
 function DraftEditor(props: DraftProps & { text: string; cancel(): void }) {
-  const { path, side, line, commitId, baseCommitId } = threadLocation(props.thread);
-  const pending = usePendingReview(props.pr, commitId, baseCommitId);
+  const { path, side, line } = props.line;
+  const { pr, commitId, baseCommitId } = props.insight;
+  const pending = usePendingReview(pr, commitId, baseCommitId);
   const [body, setBody] = useState(props.text);
   const stale =
     (pending.content.currentHead && pending.content.currentHead !== commitId) ||

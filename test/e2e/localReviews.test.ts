@@ -11,6 +11,7 @@ import type { AgentSession } from "../../src/shared/agentSession";
 import { forwardFeedback, type FeedbackPrompt } from "../../src/integrations/feedback";
 import { biffClient } from "../../src/cli/client";
 import { stopServices, type Services } from "../../src/server/daemon/services";
+import { FakeGitHub } from "../fakes/FakeGitHub";
 import { testServices } from "../support/testServices";
 import { holdRequests } from "../browser/support/requests";
 
@@ -19,6 +20,7 @@ describe("localReviews", () => {
   let storage: Storage;
   let repo: string;
   let sessions: AgentSessions;
+  let github: FakeGitHub;
   let services: Services;
   let workingCopies: WorkingCopies;
   let server: ReturnType<typeof Bun.serve>;
@@ -37,7 +39,8 @@ describe("localReviews", () => {
     await writeFile(join(repo, "example.ts"), "export const value = 1;\n");
     await runCommand(["jj", "new"], { cwd: repo });
     storage = new Storage(join(directory, "biff.sqlite"));
-    services = testServices(storage);
+    github = new FakeGitHub();
+    services = testServices(storage, github);
     sessions = services.agentSessions;
     workingCopies = services.workingCopies;
     const api = createApi(services);
@@ -82,7 +85,7 @@ describe("localReviews", () => {
     await startReview(workingCopy.id);
     review = await biff.agentSessions.start.mutate({
       path: repo,
-      agentSession: crypto.randomUUID(),
+      agentSession: `opencode:${crypto.randomUUID()}`,
     });
   });
   afterAll(async () => {
@@ -936,6 +939,46 @@ describe("localReviews", () => {
     expect(JSON.parse(output).url).toBe(
       `${origin}/workspaces/${review.snapshot.workingCopy.id}?review=${review.id}`,
     );
+  });
+
+  test("the CLI starts a session for the OpenCode conversation that runs it", async () => {
+    // Given an agent's shell in an OpenCode conversation
+    const env = { BIFF_PORT: String(server.port), OPENCODE_SESSION_ID: "ses_author" };
+    // When the agent starts a review without naming its conversation
+    const cli = new URL("../../src/cli/biff.ts", import.meta.url).pathname;
+    const output = await runCommand([process.execPath, cli, "review", "start", "--no-open"], {
+      cwd: repo,
+      env,
+    });
+    // Then the plugin can match the session to that conversation
+    expect(JSON.parse(output).agentSession).toEqual("opencode:ses_author");
+  });
+
+  test("the CLI prints only the session's ID and the PR's links when an agent attaches", async () => {
+    // Given a PR open from the working copy's bookmark
+    const head = review.snapshot.selected.commit_id;
+    await runCommand(["jj", "bookmark", "create", "feature", "-r", head], { cwd: repo });
+    github.open("example/project/12", { head, headRef: "feature" });
+    // When the agent attaches to it
+    const cli = new URL("../../src/cli/biff.ts", import.meta.url).pathname;
+    const url = "https://github.com/example/project/pull/12";
+    const output = await runCommand(
+      [process.execPath, cli, "review", "start", "--no-open", "--pr", url],
+      {
+        cwd: repo,
+        env: {
+          BIFF_PORT: String(server.port),
+          BIFF_BROWSER_ORIGIN: "https://biff.example",
+          OPENCODE_SESSION_ID: "ses_author",
+        },
+      },
+    );
+    // Then the output has the session's ID and links to the PR's pages, without the patch
+    expect(JSON.parse(output)).toEqual({
+      id: expect.any(String),
+      url: "https://biff.example/pr/example/project/12",
+      mobileUrl: "https://biff.example/mobile/pr/example/project/12",
+    });
   });
 
   test("editing a matching file at @- changes only the JJ working copy", async () => {

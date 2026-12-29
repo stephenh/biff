@@ -497,9 +497,8 @@ export function Viewer(props: ViewerProps): JSX.Element {
     return `${rules.length ? `${rules.join(",")} { box-shadow: inset -4px 0 #6caa87; }\n${[...rules, ...numbers].join(",")} { opacity: .58; }` : ""}\n${accents.length ? `${accents.join(",")} { box-shadow: inset 3px 0 #c599e8; --biff-history-width: 3px; }` : ""}`;
   }, [progress.hunks, progress.reviewed, index, file, historicalHunks]);
   // Approving and rendering need only this browser's approvals, hunks, and import source. The server's
-  // classification job feeds background totals and GitHub's Viewed checkbox, so the file never waits for it.
+  // reconciliation job feeds background totals and GitHub's Viewed checkbox, so the file never waits for it.
   const sourceReady =
-    !reconciliation.stale &&
     props.reviewStateReady !== false &&
     (!needsImportSource ||
       sources.contentsOf(file) !== undefined ||

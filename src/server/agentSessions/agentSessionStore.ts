@@ -25,23 +25,42 @@ export function querySession(db: Database, id: string): SessionRow | undefined {
 }
 
 /**
- * The IDs of a working copy's recent sessions that still matter to its agent.
+ * The recent sessions that still matter to their agents, in every working copy.
  *
  * A session counts when it was active since `since` and is open, or finished with feedback the
  * agent hasn't acknowledged.
  */
-export function queryResumableSessionIds(
+export function queryResumableSessions(
   db: Database,
-  workingCopy: string,
   since: string,
-): string[] {
+): Pick<SessionRow, "id" | "agent_session">[] {
   return db
-    .query<{ id: string }, [string, string]>(
-      `SELECT id FROM agent_sessions WHERE working_copy_id=? AND updated_at>=?
+    .query<Pick<SessionRow, "id" | "agent_session">, [string]>(
+      `SELECT id,agent_session FROM agent_sessions WHERE updated_at>=?
         AND (finished=0 OR finished_human_change_version>acknowledged)`,
     )
-    .all(workingCopy, since)
-    .map((row) => row.id);
+    .all(since);
+}
+
+/**
+ * Whether the review has an open session on this agent host that was active since `since`.
+ *
+ * `host` is an `agent_session` prefix, such as `opencode:`.
+ */
+export function queryHasOpenSession(
+  db: Database,
+  review: ReviewId,
+  host: string,
+  since: string,
+): boolean {
+  return Boolean(
+    db
+      .query(
+        `SELECT 1 FROM agent_sessions WHERE review_id=?1 AND finished=0
+          AND substr(agent_session,1,length(?2))=?2 AND updated_at>=?3`,
+      )
+      .get(review, host, since),
+  );
 }
 
 /** The dashboard shows open reviews across working copies, most recently updated first. */

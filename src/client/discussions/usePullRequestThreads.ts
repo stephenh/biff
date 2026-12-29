@@ -5,6 +5,7 @@ import type { PullRequest } from "../../shared/pullRequests/pullRequests";
 import type { ReviewLine } from "../../shared/discussions/discussion";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { buildDiscussionThreads, buildThreads } from "./githubCommentThreads";
+import { comparisonKey, useHeldThreads } from "./lineComments";
 import type { useConversation } from "./useConversation";
 import type { PendingReviewState } from "./usePendingReview";
 import { trpc } from "../resources/trpc";
@@ -54,12 +55,16 @@ export function usePullRequestThreads(
       ),
     [conversation.data],
   );
-  const threads = useMemo(() => {
+  const placedThreads = useMemo(() => {
     const data = conversation.data;
     if (!data) return buildThreads(undefined, pendingComments);
     const inline = data.inline.map((comment) => placeComment(comment, submissions, head, base));
     return buildThreads({ ...data, inline }, pendingComments);
   }, [conversation.data, pendingComments, head, base, submissions]);
+  const threads = useHeldThreads(
+    placedThreads,
+    comparisonKey({ commitId: head, baseCommitId: base }),
+  );
   const discussionThreads = useMemo(
     () => buildDiscussionThreads(conversation.data, threads, pullRequest.user.login),
     [conversation.data, threads, pullRequest.user.login],

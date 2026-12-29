@@ -3,15 +3,19 @@ import type { AgentSession } from "../shared/agentSession";
 import { runCommand } from "../server/daemon/commands";
 import { type DaemonHealth, daemonOrigin } from "../server/daemon/daemonConfig";
 import { agentBrowserOrigin, biffClient } from "./client";
+import { openCodePrefix } from "../shared/agentSession";
+import { githubPullRequest, reviewAlias } from "../shared/reviewAlias";
 
 /**
  * Run one `biff review` command and print the agent session it returns as JSON.
  *
  * `start` and `get` include the mobile and full diff links. `start` opens the full diff
- * unless `--no-open` is given. Every other command names the session's
- * ID. `reply` derives its submission ID from the session, thread and text, so running the same
- * reply twice adds it once. I.e. `biff review reply <id> <thread> --body "Fixed"` prints the
- * session with the new reply.
+ * unless `--no-open` is given. `start --pr` prints only the session's ID and the PR's links. Agents
+ * run it after opening a PR, and the session's whole patch would fill their context.
+ *
+ * Every other command names the session's ID. `reply` derives its submission ID from the session,
+ * thread and text, so running the same reply twice adds it once. I.e.
+ * `biff review reply <id> <thread> --body "Fixed"` prints the session with the new reply.
  */
 export async function reviewCommand(args: string[], health: DaemonHealth): Promise<void> {
   const biff = biffClient(daemonOrigin).agentSessions;
@@ -22,18 +26,27 @@ export async function reviewCommand(args: string[], health: DaemonHealth): Promi
 
   if (action === "start" || action === "get") {
     const origin = await agentBrowserOrigin(health);
+    const prUrl = action === "start" ? option(args, "--pr") : undefined;
+    const pr = prUrl === undefined ? undefined : githubPullRequest(prUrl);
+    if (prUrl !== undefined && !pr)
+      throw new Error("Usage: biff review start --pr https://github.com/OWNER/REPO/pull/NUMBER");
     const session =
       action === "start"
         ? await biff.start.mutate({
             path: process.cwd(),
             revision: option(args, "--rev"),
             bookmark: option(args, "--bookmark"),
-            agentSession: option(args, "--session"),
+            pr,
+            agentSession: option(args, "--session") ?? openCodeSession(),
           })
         : await biff.get.query({ id });
-    const url = `${origin}/workspaces/${session.snapshot.workingCopy.id}?review=${session.id}`;
-    const mobileUrl = `${origin}/mobile/${session.id}`;
-    console.log(JSON.stringify({ ...session, url, mobileUrl }));
+    const url = pr
+      ? `${origin}/pr/${reviewAlias(pr)}`
+      : `${origin}/workspaces/${session.snapshot.workingCopy.id}?review=${session.id}`;
+    const mobileUrl = pr
+      ? `${origin}/mobile/pr/${reviewAlias(pr)}`
+      : `${origin}/mobile/${session.id}`;
+    console.log(JSON.stringify({ ...(pr ? { id: session.id } : session), url, mobileUrl }));
     if (action === "start" && !args.includes("--no-open"))
       await runCommand([process.platform === "darwin" ? "open" : "xdg-open", url]);
     return;
@@ -92,6 +105,14 @@ function replySubmissionId(session: string, thread: string, body: string): strin
     .digest("hex");
   const variant = ((parseInt(hex[16], 16) & 0b0011) | 0b1000).toString(16);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** The OpenCode conversation running this command, or undefined on other hosts. */
+function openCodeSession(): string | undefined {
+  // OpenCode sets this variable in its agents' shells. Add the prefix here, because the plugin
+  // ignores sessions without it, and an agent could forget it.
+  const id = process.env.OPENCODE_SESSION_ID;
+  return id ? `${openCodePrefix}${id}` : undefined;
 }
 
 /** Parse value flags without accidentally treating the next flag as their value. */

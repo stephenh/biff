@@ -76,7 +76,7 @@ export function createServices(
     workingCopies,
     agentSessions: new AgentSessions(storage),
     agentRuns: new AgentRuns(
-      { storage, github, fileSources, workingCopies },
+      { storage, threadSync, fileSources, workingCopies },
       options.executeTurn ?? ((turn) => answerQuestion(turn, questionServices)),
     ),
     prReads: new PullRequestReads(storage, viewer, github, threadSync),

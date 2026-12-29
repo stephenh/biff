@@ -381,8 +381,8 @@ export class ThreadSync {
     });
   }
 
-  /** Historical comment anchors share the current comparison's immutable patch cache. */
-  private async hunks(repo: string, base: string, head: string): Promise<CommentHunks> {
+  /** The hunks between two commits, from the cache when Biff has already read that comparison. */
+  async hunks(repo: string, base: string, head: string): Promise<CommentHunks> {
     return (await this.comparison(repo, base, head)).hunks;
   }
 

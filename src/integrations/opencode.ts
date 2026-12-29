@@ -2,14 +2,18 @@ import { Plugin } from "@opencode/plugin";
 import { resolve } from "node:path";
 import { runCommand } from "../server/daemon/commands";
 import { daemonOrigin } from "../server/daemon/daemonConfig";
-import { workingCopyRoot } from "../server/workingCopies/localWorkingCopyProvider";
-import type { AgentSession } from "../shared/agentSession";
+import {
+  openCodeConversation,
+  openCodePrefix,
+  type AgentSession,
+  type SessionSummary,
+} from "../shared/agentSession";
 import { biffClient, isUnreachable } from "../cli/client";
 import { forwardFeedback } from "./feedback";
 
 /**
- * The OpenCode plugin. `/biff` starts a review of the working copy, and the plugin sends the
- * reader's comments into that conversation, even while the agent is busy.
+ * The OpenCode plugin. It sends the reader's comments into the agent's conversation, even while the
+ * agent is busy. The review can come from `/biff`, or from an agent that ran `biff review start`.
  */
 export default Plugin.define({
   id: "biff",
@@ -19,7 +23,6 @@ export default Plugin.define({
     const biff = biffClient(daemonOrigin).agentSessions;
     const watching = new Set<string>();
     const cli = resolve(import.meta.dir, "../cli/biff.ts");
-    let workingCopy: string | undefined;
 
     await ctx.command.transform((editor) => {
       editor.add({
@@ -37,7 +40,7 @@ export default Plugin.define({
               "start",
               "--no-open",
               "--session",
-              `opencode:${input.sessionID}`,
+              `${openCodePrefix}${input.sessionID}`,
               ...args,
             ],
             { cwd: session.location.directory },
@@ -63,13 +66,17 @@ export default Plugin.define({
       stop.abort();
     };
 
-    /** Reconnect to active agent sessions after a daemon or plugin restart. */
+    /**
+     * Watch each agent session that belongs to one of this plugin's conversations.
+     *
+     * It finds sessions that an agent started with `biff review start`, and reconnects to active ones
+     * after a daemon or plugin restart.
+     */
     async function restore() {
       try {
-        // OpenCode can start in a subdirectory, and Biff registers working copies by their root.
-        workingCopy ??= await workingCopyRoot(ctx.location.directory);
-        const sessions = await biff.list.query({ workingCopy }, { signal: stop.signal });
-        for (const session of sessions) watch(session);
+        const sessions = await biff.list.query(undefined, { signal: stop.signal });
+        for (const session of sessions)
+          if (!watching.has(session.id) && (await ownsConversation(session))) watch(session);
       } catch (error) {
         // The plugin retries every ten seconds while the service is unavailable.
         if (!stop.signal.aborted && !isUnreachable(error)) console.error("Biff reconnect:", error);
@@ -77,16 +84,33 @@ export default Plugin.define({
     }
 
     /**
+     * Whether the session's conversation runs in this plugin's directory.
+     *
+     * OpenCode loads this plugin once per directory, and only the copy in the conversation's directory
+     * forwards its feedback. The review's working copy doesn't decide this, because an agent can
+     * review a working copy outside its own directory.
+     */
+    async function ownsConversation(session: SessionSummary): Promise<boolean> {
+      const sessionID = openCodeConversation(session.agentSession);
+      if (!sessionID) return false;
+      try {
+        const conversation = await ctx.session.get({ sessionID });
+        return conversation.location.directory === ctx.location.directory;
+      } catch (error) {
+        // A deleted conversation, or one on another OpenCode server, isn't found. Report any other
+        // failure, because the reader's comments wait until `restore` succeeds in a later attempt.
+        const missing = (error as { _tag?: string })._tag === "SessionNotFoundError";
+        if (!missing) console.error("Biff conversation lookup:", error);
+        return false;
+      }
+    }
+
+    /**
      * Forward one agent session's feedback, unless this plugin already does. A reloaded plugin may
      * send a batch again, and its stable prompt ID lets OpenCode drop the repeat.
      */
-    function watch(session: AgentSession) {
-      if (
-        watching.has(session.id) ||
-        !session.agentSession.startsWith("opencode:") ||
-        stop.signal.aborted
-      )
-        return;
+    function watch(session: SessionSummary) {
+      if (watching.has(session.id) || stop.signal.aborted) return;
       watching.add(session.id);
       void forwardFeedback({
         session,
@@ -94,7 +118,9 @@ export default Plugin.define({
         read: () => biff.wait.query({ id: session.id }, { signal: stop.signal }),
         acknowledge: (version) =>
           biff.acknowledge.mutate({ id: session.id, version }, { signal: stop.signal }),
-        deliver: (prompt) => ctx.session.prompt(prompt),
+        // A synthetic message reaches the agent like a prompt, but the conversation shows only its
+        // description. A prompt would fill the reader's screen with the threads' JSON.
+        deliver: (prompt) => ctx.session.synthetic(prompt),
       })
         .catch((error: unknown) => {
           if (!stop.signal.aborted) console.error("Biff feedback delivery:", error);
