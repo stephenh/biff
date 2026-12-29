@@ -151,6 +151,22 @@ test.describe("send to agent", () => {
     ).toHaveAccessibleName("Open comments on line 1: Local · Agent replied: Rename this");
   });
 
+  test("the mobile page offers to load a newly pushed commit", async ({ page, biff }) => {
+    // Given a reader who sent the agent a comment from their phone
+    await createPullRequest(biff);
+    const session = await attachAgent(biff);
+    await page.goto(`/mobile/pr/${alias}`);
+    await page.locator('[data-line-type="change-addition"][data-line="1"]').click();
+    await page.getByLabel("Inline comment").fill("Rename this");
+    await page.getByRole("button", { name: "Send to agent" }).click();
+    await expect(page.getByLabel("Inline comment")).toHaveCount(0);
+    // When the agent pushes its fix and replies
+    await pushLineAbove(biff);
+    await reply(biff, session, "Done");
+    // Then the reader can load the new commit when they are ready
+    await expect(page.getByRole("button", { name: "1 new commit", exact: true })).toBeEnabled();
+  });
+
   test("a reply to the agent goes back to its session", async ({ page, biff }) => {
     // Given an agent that answered the reader's comment
     await createPullRequest(biff);

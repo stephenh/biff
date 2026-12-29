@@ -22,6 +22,26 @@ test.describe("Review update notice", () => {
     await page.screenshot({ path: "/tmp/opencode/biff-pr-update-desktop.png" });
   });
 
+  test("a push to a PR without comments shows the notice in an open tab", async ({
+    page,
+    biff,
+  }) => {
+    // Given a reader with an open PR that has no comments
+    await createPullRequest(biff);
+    // Biff checks for pushes only after it records the PR's hunks, so wait for the first one.
+    const seen = page.waitForResponse(
+      (response) => procedureOf(response.url()) === "review.seeHunk",
+    );
+    await page.goto("/pr/example/repo/1");
+    await seen;
+    // When someone pushes two commits and Biff's next read of the PR finds them
+    await push(biff);
+    await push(biff);
+    await biff.api.pr.conversation.query({ pr, refresh: true });
+    // Then the open tab offers both new commits
+    await expect(page.getByRole("button", { name: "2 new commits", exact: true })).toBeVisible();
+  });
+
   test("the stale comparison placeholder is removed from the reading surface", async ({
     page,
     biff,
@@ -69,7 +89,7 @@ test.describe("Review update notice", () => {
     });
 
     // When the reader reloads from the title
-    await page.getByRole("button", { name: "Update available", exact: true }).click();
+    await page.getByRole("button", { name: "1 new commit", exact: true }).click();
     await page.locator(".pr-review-heading strong").filter({ hasText: "Updated review" }).waitFor();
 
     // Then the obsolete notice is gone
@@ -93,7 +113,7 @@ test.describe("Review update notice", () => {
     });
 
     // When the reader reloads and reopens their review
-    await page.getByRole("button", { name: "Update available", exact: true }).click();
+    await page.getByRole("button", { name: "1 new commit", exact: true }).click();
     await page.locator(".pr-review-heading strong").filter({ hasText: "Updated review" }).waitFor();
     await page.locator(".pr-title-button").click();
 
@@ -119,9 +139,7 @@ test.describe("Review update notice", () => {
     await page.getByRole("status", { name: "PR update", exact: true }).waitFor();
 
     // Then reload is unavailable while the write is pending
-    await expect(
-      page.getByRole("button", { name: "Update available", exact: true }),
-    ).toBeDisabled();
+    await expect(page.getByRole("button", { name: "1 new commit", exact: true })).toBeDisabled();
     await held.waitForHeld(1);
     await held.release();
   });
@@ -146,7 +164,7 @@ test.describe("Review update notice", () => {
     await held.release();
 
     // Then the update action becomes available directly beside the title
-    await expect(page.getByRole("button", { name: "Update available", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "1 new commit", exact: true })).toBeEnabled();
   });
 
   test("browser-only line-comment text also blocks reload", async ({ page, biff }) => {
@@ -165,9 +183,7 @@ test.describe("Review update notice", () => {
     await page.getByRole("status", { name: "PR update", exact: true }).waitFor();
 
     // Then reloading cannot silently discard that browser-only text
-    await expect(
-      page.getByRole("button", { name: "Update available", exact: true }),
-    ).toBeDisabled();
+    await expect(page.getByRole("button", { name: "1 new commit", exact: true })).toBeDisabled();
   });
 
   test("an available update does not register as global activity needing attention", async ({
@@ -219,7 +235,7 @@ test.describe("Review update notice", () => {
 
     // When the PR loads with a newer comparison available
     await openBehind(page, biff, () => push(biff));
-    await page.getByRole("button", { name: "Update available", exact: true }).waitFor();
+    await page.getByRole("button", { name: "1 new commit", exact: true }).waitFor();
 
     // Then the title controls fit without horizontal overflow
     expect(
@@ -239,7 +255,7 @@ test.describe("Review update notice", () => {
     const notice = page.getByRole("status", { name: "PR update", exact: true });
 
     // Then the notice has one action rather than separate update text and a Reload link
-    await expect(notice.getByRole("button")).toHaveText("Update available");
+    await expect(notice.getByRole("button")).toHaveText("1 new commit");
   });
 
   test("a private question blocks switching comparisons until the reader finishes it", async ({
@@ -256,7 +272,7 @@ test.describe("Review update notice", () => {
     // When the reader closes the private composer
     await page.keyboard.press("Escape");
     // Then the update cannot strand the question on the previous comparison
-    await expect(page.getByRole("button", { name: "Update available" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "1 new commit" })).toBeDisabled();
   });
 
   test("clearing the last private question in another tab enables the update", async ({
@@ -279,7 +295,7 @@ test.describe("Review update notice", () => {
     // When the reader clears the question in that tab
     await other.getByLabel("AI question").clear();
     // Then the first tab can switch comparisons
-    await expect(page.getByRole("button", { name: "Update available" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "1 new commit" })).toBeEnabled();
   });
 });
 
@@ -335,7 +351,7 @@ async function savePendingReview(
  * draft then reports a head or base newer than the one the page shows. This is what a reader sees
  * when a push lands while the review loads.
  *
- * It also waits for the viewer to save the focused hunk as seen. Update available does nothing
+ * It also waits for the viewer to save the focused hunk as seen. The notice does nothing
  * while a save is in flight, so a click that raced that save would be ignored.
  */
 async function openBehind(page: Page, biff: Biff, update: () => Promise<unknown>): Promise<void> {

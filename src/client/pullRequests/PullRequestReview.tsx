@@ -20,7 +20,6 @@ import { useDocumentTitle, useMediaQuery } from "../ui/reactHooks";
 import { LocalDiscussionPanel, BiffThreadComposer } from "../discussions/LocalDiscussion";
 import { ActiveTime } from "../progress/ActiveTime";
 import { backgroundWrite } from "../resources/backgroundWrite";
-import { activities, hasUnsavedWrites, useActivityEntries } from "../resources/activity";
 import { activityKeys } from "../resources/activityKeys";
 import { PullRequestStack } from "./PullRequestStack";
 import { PullRequestUpdateNotice } from "./PullRequestUpdateNotice";
