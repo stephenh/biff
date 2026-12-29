@@ -38,25 +38,18 @@ export const prCommentRouter = {
     }),
 
   /**
-   * Resolve or reopen a GitHub review thread, or "complete" it after reading. Only tabs from older
-   * releases complete a thread.
+   * Resolve or reopen a GitHub review thread.
    *
-   * Completing resolves only a thread the reader started and may resolve, then marks its displayed
-   * messages, `keys`, read. A reply the reader hadn't loaded stays unread. Answers with the
-   * conversation and the thread's new state, which the browser shows in place of its optimistic
-   * change.
+   * Resolving also marks the thread's displayed messages, `keys`, read. A reply the reader hadn't
+   * loaded stays unread. Answers with the conversation and the thread's new state, which the browser
+   * shows in place of its optimistic change.
    */
   resolveThread: procedure
     .input(
       type({
         pr: PullRequestRef,
         id: CommentText,
-        "resolved?": "boolean",
-        // A tab loaded from an older release sends `complete` with `resolved: true` when the reader
-        // presses Space on a thread. The server must still honor `complete`: `resolved` alone would
-        // resolve other people's threads. Newer tabs never send it.
-        // Delete `complete` once the reader has reloaded every tab from before 2026-12-29.
-        "complete?": "boolean",
+        resolved: "boolean",
         keys: ReadKeys,
       }),
     )
@@ -67,8 +60,6 @@ export const prCommentRouter = {
       const repo = input.pr.repo;
       const number = input.pr.number;
       const alias = reviewAlias(input.pr);
-      if (!input.complete && input.resolved === undefined)
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid resolved state" });
 
       // Resolve and reopen one GitHub thread one request at a time, in the order the server received them. Each reads the
       // conversation, may call GitHub, then updates the local discussion; two tabs toggling one thread must not interleave.
@@ -91,18 +82,12 @@ export const prCommentRouter = {
           (comment) => comment.id === root.id || comment.in_reply_to_id === root.id,
         );
 
-        // Completing never reopens a thread, and only resolves one the reader started.
-        const own = Boolean(
-          conversation.viewer &&
-          conversation.viewer.toLowerCase() === root.user.login.toLowerCase(),
+        const resolution = await services.publication.resolveThread(
+          repo,
+          number,
+          input.id,
+          input.resolved,
         );
-        const resolved = input.complete
-          ? root.reviewThread.resolved || (own && root.reviewThread.canResolve)
-          : input.resolved!;
-        const resolution =
-          !input.complete || (own && root.reviewThread.canResolve && !root.reviewThread.resolved)
-            ? await services.publication.resolveThread(repo, number, input.id, resolved)
-            : root.reviewThread;
 
         // Keep Biff's saved copy of the thread, and its read receipts, in step with GitHub.
         const storage = options.ctx.services.storage;
@@ -110,7 +95,7 @@ export const prCommentRouter = {
           for (const thread of discussion.threads)
             if (thread.messages.some((message) => message.published?.id === root.id))
               thread.resolved = resolution.resolved;
-          if (input.complete || resolution.resolved) markRead(discussion, input.keys);
+          if (resolution.resolved) markRead(discussion, input.keys);
         });
         for (const comment of comments) comment.reviewThread = resolution;
         return { ...conversation, commentReads: discussion.commentReads };
