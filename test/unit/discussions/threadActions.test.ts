@@ -13,7 +13,6 @@ describe("threadActions", () => {
   let api: ReturnType<typeof createApi>;
   let github: FakeGitHub;
   let thread: GitHubThread;
-  let root: GitHubComment;
 
   beforeEach(() => {
     storage = new Storage(":memory:");
@@ -21,7 +20,7 @@ describe("threadActions", () => {
     github.login = "reader";
     const pr = github.open("example/repo/1", { head: "a".repeat(40), base: "b".repeat(40) });
     // The reader started the thread, replied, and a teammate replied after them.
-    root = {
+    const root: GitHubComment = {
       id: 1,
       body: "Root",
       user: { login: "reader" },
@@ -58,37 +57,6 @@ describe("threadActions", () => {
     await act({ resolved: true, keys: ["github:1", "github:2"] });
 
     // Then only the displayed messages have persisted receipts
-    expect(commentReadsByAlias(storage, "example/repo/1")).toEqual(["github:1", "github:2"]);
-  });
-
-  it("completing an owned thread resolves it on GitHub", async () => {
-    // Given the reader authored the root message
-    // When the backend receives a completion intent without an ownership claim
-    await act({ complete: true, keys: ["github:1", "github:2"] });
-
-    // Then GitHub reflects the resolution
-    expect(thread.isResolved).toBe(true);
-  });
-
-  it("completing another person's thread does not resolve it", async () => {
-    // Given the reader only replied to somebody else's root
-    root.user.login = "teammate";
-
-    // When the reader completes the thread
-    await act({ complete: true, keys: ["github:1", "github:2"] });
-
-    // Then the backend leaves GitHub resolution unchanged
-    expect(thread.isResolved).toBe(false);
-  });
-
-  it("completion acknowledges comments even without resolution permission", async () => {
-    // Given the reader cannot resolve the thread
-    thread.viewerCanResolve = false;
-
-    // When the reader completes it
-    await act({ complete: true, keys: ["github:1", "github:2"] });
-
-    // Then displayed comments are acknowledged without needing a second request
     expect(commentReadsByAlias(storage, "example/repo/1")).toEqual(["github:1", "github:2"]);
   });
 
@@ -140,15 +108,15 @@ describe("threadActions", () => {
       1,
     );
 
-    // When the original displayed-message snapshot is acknowledged
-    await act({ complete: true, keys });
+    // When the reader resolves the thread from that older snapshot
+    await act({ resolved: true, keys });
 
     // Then the displayed IDs are recorded and the unseen reply stays unread
     expect(commentReadsByAlias(storage, "example/repo/1")).toEqual(keys);
   });
 
   /** Exercise the real API contract, validation, publication, and SQLite receipt store. */
-  function act(input: { resolved?: boolean; complete?: boolean; keys: string[] }) {
+  function act(input: { resolved: boolean; keys: string[] }) {
     return apiClient(api).pr.resolveThread.mutate({
       pr: { repo: "example/repo", number: 1 },
       id: "THREAD",
