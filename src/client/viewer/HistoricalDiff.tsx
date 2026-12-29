@@ -24,7 +24,7 @@ import type { ReviewRef } from "../../server/trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { trpc } from "../resources/trpc";
 import { rowLineIndex } from "./diffViewport";
-import { lineNumberCSS } from "./DiffSurface";
+import { diffTextCSS } from "./DiffSurface";
 
 /** Show previously seen hunks without assigning ancestors to today's hunks. */
 export function HistoricalDiff(props: {
@@ -257,7 +257,7 @@ function HistoricalGroup(props: {
               overflow: "wrap",
               disableFileHeader: true,
               hunkSeparators: "line-info",
-              unsafeCSS: `${lineNumberCSS}[data-biff-pinned] { outline: 1px solid #b4b8ff; outline-offset: -1px; box-shadow: inset 3px 0 #b4b8ff; }`,
+              unsafeCSS: `${diffTextCSS}[data-biff-pinned] { outline: 1px solid #b4b8ff; outline-offset: -1px; box-shadow: inset 3px 0 #b4b8ff; }`,
               onPostRender: onRender,
             }}
           />

@@ -155,7 +155,7 @@ export function DiffSurface(props: DiffSurfaceProps): JSX.Element {
             disableFileHeader: true,
             hunkSeparators: "line-info",
             ...props.options,
-            unsafeCSS: `${lineNumberCSS}${props.options.unsafeCSS ?? ""}`,
+            unsafeCSS: `${diffTextCSS}${props.options.unsafeCSS ?? ""}`,
             onPostRender: onRender,
           }}
         />
@@ -187,11 +187,12 @@ function createEditor<Type extends EditorType>(
 }
 
 /**
- * Draw line numbers smaller than the code, so the code gets more width.
+ * Make the text around the code stand out less than the code.
  *
- * Dim the numbers of added and deleted lines, so they stand out less than the code.
+ * Draw line numbers smaller, which also gives the code more width, and dim the numbers of added and
+ * deleted lines. Draw the labels of collapsed sections smaller, such as "12 unmodified lines".
  */
-export const lineNumberCSS = `
+export const diffTextCSS = `
   /* Numbers below 11px are hard to read, so stop there, unless the code itself is smaller.
      The number keeps the code's line height. Align it to the top of the line to center it beside
      the code's first row. */
@@ -208,6 +209,9 @@ export const lineNumberCSS = `
      column. */
   [data-gutter-buffer] { padding-inline: 0; }
   [data-gutter-buffer]::before { min-width: 0; }
+  /* Match the text size of the comment previews in lineComments.css. The renderer also uses this
+     attribute for the label of folded imports. The bar around the label keeps its fixed height. */
+  [data-unmodified-lines] { font-size: 12px; }
 `;
 
 /**
