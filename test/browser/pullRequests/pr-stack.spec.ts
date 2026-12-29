@@ -15,7 +15,7 @@ const linear = [
 const forked = [...linear, stackPull(44, "Add a second interface", "second", "fourth")];
 
 test.describe("PR stack navigation", () => {
-  test("one click reveals every PR title", async ({ page, biff }) => {
+  test("one click reveals every PR's number and title", async ({ page, biff }) => {
     // Given the middle PR in a three-PR stack
     await createPullRequests(biff, linear);
     await page.goto("/pr/example/repo/22");
@@ -23,10 +23,12 @@ test.describe("PR stack navigation", () => {
     // When the reader clicks the stack button once
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
 
-    // Then the entire stack is readable without opening a second control
-    await expect(page.locator(".pr-stack-list .pr-stack-title")).toHaveText(
-      linear.map((pr) => pr.title!),
-    );
+    // Then the list shows every PR's number and title
+    await expect(page.locator(".pr-stack-list .pr-stack-title")).toHaveText([
+      "#11 Add the storage layer",
+      "#22 Expose the review API",
+      "#33 Build the review interface",
+    ]);
   });
 
   test("the current PR is identified and focused", async ({ page, biff }) => {
@@ -126,8 +128,8 @@ test.describe("PR stack navigation", () => {
 
     // Then child stacks are not shown in the pre-fork PR
     await expect(page.locator(".pr-stack-list .pr-stack-title")).toHaveText([
-      "Add the storage layer",
-      "Expose the review API",
+      "#11 Add the storage layer",
+      "#22 Expose the review API",
     ]);
   });
 
@@ -141,8 +143,8 @@ test.describe("PR stack navigation", () => {
 
     // Then the list has neither child stack
     await expect(page.locator(".pr-stack-list .pr-stack-title")).toHaveText([
-      "Add the storage layer",
-      "Expose the review API",
+      "#11 Add the storage layer",
+      "#22 Expose the review API",
     ]);
   });
 
@@ -156,9 +158,9 @@ test.describe("PR stack navigation", () => {
 
     // Then the path includes only this child and the shared ancestors
     await expect(page.locator(".pr-stack-list .pr-stack-title")).toHaveText([
-      "Add the storage layer",
-      "Expose the review API",
-      "Add a second interface",
+      "#11 Add the storage layer",
+      "#22 Expose the review API",
+      "#44 Add a second interface",
     ]);
   });
 
@@ -276,20 +278,23 @@ test.describe("PR stack navigation", () => {
     );
   });
 
-  test("stored hunk progress appears in the right-hand column", async ({ page, biff }) => {
+  test("the stack list shows a hunk count only for PRs with saved progress", async ({
+    page,
+    biff,
+  }) => {
     // Given a stack whose first PR has seven hunks, three of them reviewed
     await createPullRequests(biff, [
       { ...linear[0], files: changes(["a", "b", "c", "d", "e", "f", "g"]) },
       ...linear.slice(1),
     ]);
     await approveHunks(biff, 11, 3);
-    // And no comparison for its neighbors, which nobody has opened
+    // And the reader has never opened the third PR, so Biff has no saved progress for it
     await page.goto("/pr/example/repo/22");
 
     // When its stack opens
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
 
-    // Then known progress is shown without inventing counts for unvisited PRs
+    // Then the first PR shows its count, and the unopened third PR shows a dash
     const progress = page.locator(".pr-stack-progress > span");
     await expect(progress.nth(0)).toHaveText("3/7");
     await expect(progress.nth(2)).toHaveText("—");
@@ -514,7 +519,7 @@ test.describe("PR stack navigation", () => {
     ).toHaveAttribute("stroke-dashoffset", "0");
   });
 
-  test("stack ordinals remain in the first column", async ({ page, biff }) => {
+  test("each row starts with the PR's progress ring", async ({ page, biff }) => {
     // Given the middle PR in a three-PR stack
     await createPullRequests(biff, linear);
     await page.goto("/pr/example/repo/22");
@@ -522,44 +527,29 @@ test.describe("PR stack navigation", () => {
     // When the stack opens
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
 
-    // Then the original numbered circles lead each row
-    await expect(page.locator(".pr-stack-row > a > :first-child.pr-stack-position")).toHaveText([
-      "1",
-      "2",
-      "3",
-    ]);
+    // Then the ring comes before the title in every row
+    await expect(
+      page.locator(".pr-stack-row > a > .pr-stack-progress:first-child + .pr-stack-title"),
+    ).toHaveCount(3);
   });
 
-  test("progress follows the PR details before the status columns", async ({ page, biff }) => {
-    // Given a neighboring PR with reviewed hunks and approval
-    await createPullRequests(biff, linear);
-    await biff.fakes.reviews.create.mutate({
-      alias: "example/repo/11",
-      author: "other",
-      state: "APPROVED",
-    });
-    await biff.fakes.pullRequests.update.mutate({
-      alias: "example/repo/11",
-      reviewDecision: "APPROVED",
-      checks: "Failing",
-    });
-
-    await saveStatus(biff, 11);
+  test("the hunk count sits below the progress ring", async ({ page, biff }) => {
+    // Given a neighboring PR with one hunk
+    await createPullRequests(biff, [{ ...linear[0], files: changes(["a"]) }, ...linear.slice(1)]);
+    // And the reader opened that PR earlier, so Biff has saved its hunk count
+    await loadPullRequest(biff, 11);
     await page.goto("/pr/example/repo/22");
 
-    // When the stack opens with status loaded
+    // When the stack opens
     await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
-    await page
-      .locator(".pr-stack-list")
-      .getByRole("img", { name: "Approved by @other", exact: true })
-      .waitFor();
+    const progress = page.locator(".pr-stack-progress").first();
+    const ring = (await progress.getByRole("img").boundingBox())!;
+    const count = (await progress.getByText("0/1", { exact: true }).boundingBox())!;
 
-    // Then progress is the trailing link column directly before the status columns
-    await expect(
-      page.locator(
-        ".pr-stack-row > a:has(> .pr-stack-details + .pr-stack-progress:last-child) + .pr-stack-status",
-      ),
-    ).toHaveCount(3);
+    // Then the count is below the ring
+    expect(count.y).toBeGreaterThanOrEqual(ring.y + ring.height);
+    // And the count is centered under the ring
+    expect(count.x + count.width / 2).toBeCloseTo(ring.x + ring.width / 2, 0);
   });
 
   test("keyboard focus outlines the whole stack row including status columns", async ({
