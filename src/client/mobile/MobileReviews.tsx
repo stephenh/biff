@@ -165,7 +165,7 @@ function mobileComments(
   const outdated =
     composer?.needsReanchoring ||
     composer?.thread?.outdated ||
-    (local.thread && local.outdated(local.thread));
+    (local.thread && local.lineThread(local.thread).outdated);
   const line =
     local.active?.choosing || local.needsLine || local.locating || outdated
       ? undefined

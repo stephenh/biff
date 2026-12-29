@@ -12,8 +12,8 @@ import { announceReviewEvent } from "../resources/resourceEvents";
  * Poll the review's reconciliation job until it ends: every 2 seconds once the open file is
  * ready, every half second before.
  *
- * No file waits for this job. Only `stale` blocks the viewer: it means the server is reconciling
- * a newer comparison than the one on screen.
+ * The viewer shows each file without waiting for this job. If someone pushes while the job runs,
+ * the open diff stays readable.
  */
 export function useReconciliation(
   review: ReviewRef | undefined,
@@ -24,7 +24,6 @@ export function useReconciliation(
   const alias = review && reviewAlias(review);
   const [result, setResult] = useState<{ alias: string; status: ReconciliationStatus }>();
   const [error, setError] = useState("");
-  const [stale, setStale] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const status =
     result && result.alias === alias && result.status.head === head && result.status.base === base
@@ -49,7 +48,6 @@ export function useReconciliation(
     let busy = false;
     let finished = false;
     setError("");
-    setStale(false);
 
     /**
      * Read the job's status once, unless a read is running or the tab is hidden.
@@ -67,9 +65,10 @@ export function useReconciliation(
           { signal: controller.signal },
         );
         if (controller.signal.aborted) return;
+        // Someone pushed, or the PR's base changed. The server now prepares the newer comparison and
+        // won't report this one ready, so stop polling and ask the reader to reload.
         if (next.head !== head || next.base !== base) {
           setError("This review comparison changed. Refresh the page to load the latest diff.");
-          setStale(true);
           finished = true;
           return;
         }
@@ -110,7 +109,6 @@ export function useReconciliation(
 
   return {
     status,
-    stale,
     complete: !review || status?.state === "ready",
     error: error || status?.error,
     retry,

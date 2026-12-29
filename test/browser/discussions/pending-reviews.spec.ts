@@ -421,6 +421,78 @@ test.describe("Pending reviews", () => {
     ).toHaveAccessibleName(/Open comments on line 3: .*Keep the original line/);
   });
 
+  test("a GitHub comment keeps its line in the open diff after a push", async ({ page, biff }) => {
+    // Given a reader who sees a teammate's comment on line 3
+    await createPullRequest(biff);
+    await biff.fakes.comments.create.mutate({
+      alias: "example/project/12",
+      path: "src/reviews.ts",
+      line: 3,
+      body: "Is this enough?",
+    });
+    await page.goto("/pr/example/project/12");
+    const preview = page.getByRole("button", { name: /Open comments on line 3: .*Is this enough/ });
+    await preview.waitFor();
+    // When a push moves the code to line 13 and Biff reads the comments again
+    await pushWithHeader(biff);
+    // `d…` is the pushed head. Its SHA in a response means the tab received the comment's new line.
+    const read = page.waitForResponse(
+      async (response) =>
+        response.url().includes("pr.conversation") &&
+        (await response.text()).includes(`"commitId":"${"d".repeat(40)}"`),
+    );
+    await biff.api.pr.conversation.query({
+      pr: { repo: "example/project", number: 12 },
+      refresh: true,
+    });
+    await (await read).finished();
+    // Then the comment is still on line 3 of the open diff
+    await expect(preview).toBeVisible();
+  });
+
+  test("a pending comment keeps its line in the open diff after a push", async ({ page, biff }) => {
+    // Given a reader who added a comment on line 3 to their review
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await composeComment(page);
+    await page.getByLabel("Inline comment", { exact: true }).fill("Check this limit.");
+    await page.getByRole("button", { name: "Add to Review", exact: true }).click();
+    await expect.poll(() => pendingComments(biff)).toHaveLength(1);
+    // When a push moves the code to line 13 and the reader returns to the tab
+    await pushWithHeader(biff);
+    await refreshPendingReview(page);
+    await page.getByRole("status", { name: "PR update", exact: true }).waitFor();
+    // Then the comment is still on line 3 of the open diff
+    await expect(
+      page.getByRole("button", { name: /Open comments on line 3: .*Check this limit/ }),
+    ).toBeVisible();
+  });
+
+  test("the reader can post a pending comment from the open diff after a push", async ({
+    page,
+    biff,
+  }) => {
+    // Given a reader who added a comment on line 3 to their review
+    await createPullRequest(biff);
+    await page.goto("/pr/example/project/12");
+    await composeComment(page);
+    await page.getByLabel("Inline comment", { exact: true }).fill("Check this limit.");
+    await page.getByRole("button", { name: "Add to Review", exact: true }).click();
+    await expect.poll(() => pendingComments(biff)).toHaveLength(1);
+    // And a push that moves the code to line 13
+    await pushWithHeader(biff);
+    await refreshPendingReview(page);
+    await page.getByRole("status", { name: "PR update", exact: true }).waitFor();
+    // When the reader opens the comment and posts it
+    await page.getByRole("button", { name: /Open comments on line 3: .*Check this/ }).click();
+    const posted = page.waitForResponse(/\/api\/trpc\/pr\.postInlineComment$/);
+    await page.getByRole("button", { name: "Post to GitHub", exact: true }).click();
+    await (await posted).finished();
+    // Then GitHub has the comment on the code's new line
+    const { published } = await biff.fakes.pullRequests.read.query({ alias: "example/project/12" });
+    expect(published.inline).toMatchObject([{ path: "src/reviews.ts", line: 13 }]);
+  });
+
   test("a GitHub poll replaces the draft even if the publication response arrives later", async ({
     page,
     biff,

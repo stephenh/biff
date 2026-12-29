@@ -94,10 +94,7 @@ test.describe("send to agent", () => {
     await openComposer(page);
     await page.getByLabel("Inline comment").fill("Rename this");
     // And the agent pushes a commit that adds a line above the reader's comment
-    await biff.fakes.pushes.create.mutate({
-      alias,
-      files: { [path]: { before: "const old = 1;\n", after: "// Sizes\nconst size = 1;\n" } },
-    });
+    await pushLineAbove(biff);
     // When the reader sends the comment without reloading
     await page.getByRole("button", { name: "Send to agent" }).click();
     await expect(page.getByLabel("Inline comment")).toHaveCount(0);
@@ -105,6 +102,39 @@ test.describe("send to agent", () => {
     expect((await biff.api.agentSessions.get.query({ id: session })).threads).toMatchObject([
       { messages: [{ body: "Rename this" }] },
     ]);
+  });
+
+  test("a private comment keeps its line in the open diff after a push", async ({ page, biff }) => {
+    // Given a reader who sent the agent a comment on line 1
+    await createPullRequest(biff);
+    await attachAgent(biff);
+    await page.goto(`/pr/${alias}`);
+    await sendComment(page, "Rename this");
+    // When the agent's push moves the code to line 2 and the reader returns to the tab
+    await pushLineAbove(biff);
+    await showUpdate(page);
+    // Then the comment is still on line 1 of the open diff
+    await expect(
+      page.getByRole("button", { name: /Open comments on line 1: .*Rename this/ }),
+    ).toBeVisible();
+  });
+
+  test("a private thread's dialog doesn't call it outdated after a push", async ({
+    page,
+    biff,
+  }) => {
+    // Given a reader who opened the dialog for their comment to the agent
+    await createPullRequest(biff);
+    await attachAgent(biff);
+    await page.goto(`/pr/${alias}`);
+    await sendComment(page, "Rename this");
+    await page.locator('[data-biff-comment-preview][data-thread-type="local"]').click();
+    await page.getByRole("textbox", { name: "Thread reply", exact: true }).waitFor();
+    // When the agent's push moves the code to line 2 and the reader returns to the tab
+    await pushLineAbove(biff);
+    await showUpdate(page);
+    // Then the dialog doesn't call the comment outdated
+    await expect(page.getByText("Outdated snapshot")).toHaveCount(0);
   });
 
   test("a reply to the agent goes back to its session", async ({ page, biff }) => {
@@ -171,4 +201,26 @@ async function openComposer(page: Page): Promise<void> {
     .click({ position: { x: 10, y: 5 } });
   await page.keyboard.press("c");
   await page.getByLabel("Inline comment").waitFor();
+}
+
+/** Send the agent a comment on the PR's added line, and wait for the composer to close. */
+async function sendComment(page: Page, body: string): Promise<void> {
+  await openComposer(page);
+  await page.getByLabel("Inline comment").fill(body);
+  await page.getByRole("button", { name: "Send to agent" }).click();
+  await expect(page.getByLabel("Inline comment")).toHaveCount(0);
+}
+
+/** Push a commit that adds a line above the PR's changed line. */
+async function pushLineAbove(biff: Biff): Promise<void> {
+  await biff.fakes.pushes.create.mutate({
+    alias,
+    files: { [path]: { before: "const old = 1;\n", after: "// Sizes\nconst size = 1;\n" } },
+  });
+}
+
+/** Return to the tab, which makes it check for a push, and wait for its "PR update" notice. */
+async function showUpdate(page: Page): Promise<void> {
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.getByRole("status", { name: "PR update", exact: true }).waitFor();
 }

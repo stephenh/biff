@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useRef } from "react";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { GitHubComment } from "../../shared/discussions/githubComments";
 import type { PendingComment } from "../../shared/discussions/pendingReview";
@@ -21,6 +22,8 @@ export interface LineThread {
   /** Non-inline conversations have no source coordinate or GitHub resolution control. */
   kind?: "general" | "review";
   location: ReviewLine;
+  /** The `comparisonKey` of the diff where Biff last placed the thread, if Biff placed it. */
+  comparison?: string;
   comments: (GitHubComment & { readKey?: string; own?: boolean; avatarLogin?: string })[];
   pendingComment?: PendingComment;
   readKeys?: string[];
@@ -55,6 +58,65 @@ export interface CommentSelection {
   reviewWide?: boolean;
   /** Called after a reply saves, so the comments browser can select the next thread. */
   onSubmitted?: () => void;
+}
+
+/**
+ * Keep threads on their lines in the open diff after someone pushes to the PR.
+ *
+ * `comparison` is the open diff's `comparisonKey`. A thread stays outdated if it never had a line in
+ * the open diff.
+ */
+export function useHeldThreads(threads: LineThread[], comparison: string): LineThread[] {
+  const shown = useRef({ comparison, places: new Map<string, LineThread>() });
+
+  // After a push, the server moves each thread to its line in the newest diff. That line number can
+  // point at different code in the open diff, so Biff marks the thread outdated. The viewer hides
+  // outdated threads, so the thread would disappear and the code below it would jump up.
+  // Keep each thread on the line where the reader last saw it.
+  // I.e. a push moves the code on line 1 to line 2. The thread stays on line 1 until the reader
+  // loads the new diff.
+  const held = useMemo(() => {
+    // When the open diff changes, such as after an agent edits its working copy, forget the old
+    // lines. The same line number can point at different code in the new diff.
+    const places = shown.current.comparison === comparison ? shown.current.places : undefined;
+    return threads.map((thread) => {
+      // Biff can also fail to match a thread in the open diff itself. The reader has to choose that
+      // thread's line, so leave it outdated.
+      // I.e. the reader moves a thread to line 8, and the save fails. Line 8 must not keep it.
+      const pushed = thread.outdated && thread.comparison !== comparison;
+      const place = pushed ? places?.get(thread.id) : undefined;
+      return place ? holdThread(thread, place) : thread;
+    });
+  }, [threads, comparison]);
+
+  // Remember where each thread shows, for the next push. An outdated thread has no line to remember.
+  // Read `held` rather than `threads`, so a thread also keeps its line through a second push.
+  useEffect(() => {
+    const current = held.filter((thread) => !thread.outdated);
+    shown.current = { comparison, places: new Map(current.map((thread) => [thread.id, thread])) };
+  }, [held, comparison]);
+  return held;
+}
+
+/** Show the newest text and replies of `thread` where the reader last saw it, at `place`. */
+function holdThread(thread: LineThread, place: LineThread): LineThread {
+  return {
+    ...thread,
+    location: place.location,
+    moved: place.moved,
+    outdated: false,
+    needsReanchoring: false,
+    // The reader can still edit or post a pending comment from the open diff. The server finds the
+    // comment's line in the newest diff when it posts, and rejects the post if the code is gone.
+    ...(thread.pendingComment && {
+      pendingComment: { ...thread.pendingComment, needsReanchoring: false },
+    }),
+  };
+}
+
+/** Identify a diff by its base and head commits, to tell whether two line numbers can be compared. */
+export function comparisonKey(place: { commitId?: string; baseCommitId?: string }): string {
+  return `${place.baseCommitId ?? ""}:${place.commitId ?? ""}`;
 }
 
 /**

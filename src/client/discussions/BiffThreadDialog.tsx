@@ -6,7 +6,12 @@ import {
 } from "../../shared/discussions/discussion";
 import { InsightActions, InsightDraft, type InsightControls } from "../insights/InsightActions";
 import type { ReviewRef } from "../../server/trpc/refs";
-import type { CommentSelection, LineThread, ThreadMarker } from "./lineComments";
+import {
+  comparisonKey,
+  type CommentSelection,
+  type LineThread,
+  type ThreadMarker,
+} from "./lineComments";
 import type { useCommentReads } from "./useCommentReads";
 import { activityKeys } from "../resources/activityKeys";
 import { reviewAlias } from "../../shared/reviewAlias";
@@ -231,8 +236,8 @@ export function BiffThreadDialog(props: {
               />
               {insight && !props.outdated && props.thread && message.author === "agent" && (
                 <InsightDraft
-                  pr={insight.pr}
-                  thread={props.thread}
+                  insight={insight}
+                  line={props.selection.line}
                   message={message}
                   onClose={props.onClose}
                 />
@@ -326,6 +331,7 @@ export function biffLineThread(
     id: options.id,
     marker: biffMarker(entry, options.viewer),
     location: options.location,
+    comparison: comparisonKey(entry.attachment ?? entry.anchor),
     outdated: options.outdated,
     moved:
       entry.kind === "insight" &&

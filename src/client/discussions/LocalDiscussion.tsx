@@ -13,7 +13,12 @@ import {
   sessionThread,
   type CommentHunks,
 } from "../../shared/discussions/commentHunks";
-import type { CommentSelection, LineThread } from "./lineComments";
+import {
+  comparisonKey,
+  useHeldThreads,
+  type CommentSelection,
+  type LineThread,
+} from "./lineComments";
 import { latestVersion, useResource, resourceLabel } from "../resources/resource";
 import { activityKeys } from "../resources/activityKeys";
 import { useCommentReads } from "./useCommentReads";
@@ -113,7 +118,21 @@ export function useLocalDiscussion(
       ? followComment(current, anchorComment(original, { ...active.line, body: "" }))
       : undefined;
   const needsLine = Boolean(active?.unmatched || (moved && !locating && !followed));
-  const line = thread ? threadLocation(thread) : (followed ?? active?.line);
+  const placedThreads = useMemo<LineThread[]>(
+    () =>
+      (data?.threads ?? []).map((entry) =>
+        biffLineThread(entry, {
+          id: `local:${entry.id}`,
+          location: threadLocation(entry),
+          outdated: isOutdated(entry, snapshot),
+          canResolve: true,
+          viewer,
+        }),
+      ),
+    [data?.threads, snapshot.commitId, snapshot.baseCommitId, viewer],
+  );
+  const threads = useHeldThreads(placedThreads, comparisonKey(snapshot));
+  const line = thread ? lineThread(thread).location : (followed ?? active?.line);
 
   // Close the dialog when the reader changes reviews, not when the agent refreshes this one.
   useEffect(() => {
@@ -264,13 +283,12 @@ export function useLocalDiscussion(
     );
   }
 
-  /** Outdated anchors remain readable without focusing an unrelated line in the current snapshot. */
+  /** Open a listed thread, and go to its line when the open diff has one. */
   function openFromList(entry: ReviewThread) {
-    const selection = {
-      line: threadLocation(entry),
-      threadId: `local:${entry.id}`,
-    };
-    if (onOpenFromList && !isOutdated(entry, snapshot)) onOpenFromList(selection);
+    const { location, outdated } = lineThread(entry);
+    const selection = { line: location, threadId: `local:${entry.id}` };
+    // An outdated thread's line number can point at different code here, so open only its dialog.
+    if (onOpenFromList && !outdated) onOpenFromList(selection);
     else open(selection);
   }
 
@@ -285,9 +303,11 @@ export function useLocalDiscussion(
     setActive(undefined);
   }
 
-  /** Whether a thread's anchor belongs to a different snapshot than the visible diff. */
-  function outdated(entry: ReviewThread): boolean {
-    return isOutdated(entry, snapshot);
+  /** The thread as the open diff shows it, after `useHeldThreads` restores its line. */
+  function lineThread(entry: ReviewThread): LineThread {
+    const found = threads.find((thread) => thread.id === `local:${entry.id}`);
+    if (!found) throw new Error("Comment thread not found");
+    return found;
   }
 
   /** Reply to the open thread, or start a thread at the open selection. */
@@ -313,8 +333,8 @@ export function useLocalDiscussion(
 
   /** Resolve the open thread, or reopen it when it is already resolved. */
   function toggleResolved() {
-    const target = threads.find((entry) => entry.id === `local:${openThread().id}`);
-    if (target) resolveThread(target, !target.resolved);
+    const target = lineThread(openThread());
+    resolveThread(target, !target.resolved);
   }
 
   /** Edit one of the reader's messages in the open thread. */
@@ -350,28 +370,11 @@ export function useLocalDiscussion(
     );
   }
 
-  const threads = useMemo<LineThread[]>(
-    () =>
-      (data?.threads ?? []).map((entry) =>
-        biffLineThread(entry, {
-          id: `local:${entry.id}`,
-          location: threadLocation(entry),
-          outdated: isOutdated(entry, snapshot),
-          canResolve: true,
-          viewer,
-        }),
-      ),
-    [data?.threads, snapshot.commitId, snapshot.baseCommitId, viewer],
-  );
   const reads = useCommentReads(review, threads, data?.commentReads);
-  const visibleThreads = useMemo(() => {
-    const visible = new Set(
-      data?.threads
-        .filter((entry) => !isOutdated(entry, snapshot))
-        .map((entry) => `local:${entry.id}`),
-    );
-    return reads.threads.filter((entry) => visible.has(entry.id));
-  }, [reads.threads, data?.threads, snapshot.commitId, snapshot.baseCommitId]);
+  const visibleThreads = useMemo(
+    () => reads.threads.filter((entry) => !entry.outdated),
+    [reads.threads],
+  );
 
   return {
     threads: visibleThreads,
@@ -409,7 +412,8 @@ export function useLocalDiscussion(
     needsLine,
     chooseLine: (choosing: boolean) => setActive((entry) => entry && { ...entry, choosing }),
     thread,
-    outdated,
+    lineThread,
+    snapshot,
     panelOpen,
     setPanelOpen,
     openFromList,
@@ -458,12 +462,12 @@ export function LocalDiscussionPanel(props: { local: LocalDiscussion }) {
               </p>
             )}
             {local.data?.threads.map((entry) => {
-              const location = threadLocation(entry);
+              const { location, outdated } = local.lineThread(entry);
               return (
                 <section className="discussion-comment" key={entry.id}>
                   <button onClick={() => local.openFromList(entry)}>
                     {location.path}:{location.line} · {entry.resolved ? "Resolved" : "Open"}
-                    {local.outdated(entry) ? " · Outdated snapshot" : ""}
+                    {outdated ? " · Outdated snapshot" : ""}
                   </button>
                   <ThreadPublication thread={entry} />
                   <FollowUpButton review={review} thread={`local:${entry.id}`} />
@@ -518,13 +522,15 @@ export function BiffThreadComposer(props: { local: LocalDiscussion; docked?: boo
       thread={thread}
       agentAttached={local.agentAttached}
       viewer={local.viewer}
-      outdated={local.needsLine || Boolean(thread && local.outdated(thread))}
+      outdated={local.needsLine || Boolean(thread && local.lineThread(thread).outdated)}
       followUpReview={review}
       publication={insight ? undefined : { pr: local.data?.identity?.pr, onPublish: local.publish }}
       insight={
-        insight && local.pr
+        insight && local.pr && local.snapshot.commitId
           ? {
               pr: local.pr,
+              commitId: local.snapshot.commitId,
+              baseCommitId: local.snapshot.baseCommitId,
               control: local.controlRun,
               activityKey: local.activityKey,
             }
@@ -566,8 +572,9 @@ function useCommentHunks(patch: string | undefined) {
 }
 
 /**
- * Whether the thread is outdated: it isn't attached to this snapshot's head and base, so its old
- * lines can't be shown here.
+ * Whether the thread's saved line belongs to another head or base, or Biff couldn't match its code.
+ *
+ * `useHeldThreads` can still keep the thread on its earlier line in the open diff.
  */
 function isOutdated(thread: ReviewThread, snapshot: Snapshot): boolean {
   const attachment = thread.attachment;

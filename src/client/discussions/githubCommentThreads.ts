@@ -6,7 +6,7 @@ import {
   isCommentResolved,
   relevantComments,
 } from "../../shared/discussions/commentActivity";
-import type { LineThread } from "./lineComments";
+import { comparisonKey, type LineThread } from "./lineComments";
 import type { useConversation } from "./useConversation";
 import type { PullRequestRef } from "../../server/trpc/refs";
 import { trpc } from "../resources/trpc";
@@ -29,6 +29,7 @@ export function buildThreads(
             line: entry.line ?? entry.original_line ?? 1,
             side: entry.side ?? "RIGHT",
           },
+      comparison: entry.biffAttachment && comparisonKey(entry.biffAttachment),
       outdated: entry.biffAttachment ? !entry.biffAttachment.matched : entry.line == null,
       needsReanchoring: Boolean(entry.biffAttachment && !entry.biffAttachment.matched),
       resolved: entry.reviewThread?.resolved,
@@ -43,6 +44,7 @@ export function buildThreads(
       id: pendingThreadId(comment.id ?? index),
       marker: { type: "draft", label: "Draft" },
       location: { path: comment.path, line: comment.line, side: comment.side },
+      comparison: comparisonKey(comment),
       pendingComment: comment,
       outdated: comment.needsReanchoring,
       needsReanchoring: comment.needsReanchoring,

@@ -425,6 +425,27 @@ test.describe("Biff threads on a PR", () => {
       .toMatchObject([{ line: 4, commitId: latest.activity.head, needsReanchoring: false }]);
   });
 
+  test("a draft from an AI thread asks for the latest diff after a push", async ({
+    page,
+    biff,
+  }) => {
+    // Given a reader with an AI answer open on line 3
+    await createPullRequest(biff);
+    await askAboutPageSize(biff);
+    await page.goto("/pr/example/project/12");
+    await page.locator('[data-biff-comment-preview][data-thread-type="ai"]').click();
+    // And a push that moves the page size to line 4
+    await movePageSize(biff);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.getByRole("status", { name: "PR update", exact: true }).waitFor();
+    // When the reader drafts a review comment from the answer
+    await page.getByRole("button", { name: "Draft review comment" }).click();
+    // Then Biff won't add it to a line that the open diff doesn't show
+    await expect(
+      page.getByText("The PR changed. Review the latest diff before adding a draft."),
+    ).toBeVisible();
+  });
+
   test("Biff explains that Claude uses the latest PR when the original lines no longer match", async ({
     page,
     biff,
@@ -609,6 +630,21 @@ test.describe("Biff threads on a PR", () => {
       "title",
       "This thread moved with the code. Earlier answers may refer to an older revision.",
     );
+  });
+
+  test("an open AI thread keeps its Moved button after another push", async ({ page, biff }) => {
+    // Given a reader with an AI thread open after a push moved it to line 4
+    await createPullRequest(biff);
+    await askAboutPageSize(biff);
+    await movePageSize(biff);
+    await page.goto("/pr/example/project/12");
+    await page.locator('[data-biff-comment-preview][data-thread-type="ai"]').click();
+    // When another push arrives
+    await biff.fakes.pushes.create.mutate({ alias, files: filesFromPatch(demoPatch) });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.getByRole("status", { name: "PR update", exact: true }).waitFor();
+    // Then the thread still says that it moved to the line on screen
+    await expect(page.getByRole("button", { name: "Moved", exact: true })).toBeVisible();
   });
 
   test("the reader can open the Moved explanation from Review comments with the keyboard", async ({
