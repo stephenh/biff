@@ -280,11 +280,15 @@ function syncPreviews(
     preview.style.setProperty("--biff-preview-offset", String(threads.length - index - 1));
     preview.dataset.threadType = marker.type;
     preview.dataset.flavor = marker.flavor ?? "";
-    preview.firstElementChild!.setAttribute("data-label", marker.label);
+    // The preview shows the thread's first comment, so a new reply only makes that text bolder. Name
+    // the replier, so the reader can tell what changed.
+    const replier = unreadReplier(thread);
+    const label = replier ? `${marker.label} · ${replier} replied` : marker.label;
+    preview.firstElementChild!.setAttribute("data-label", label);
     preview.dataset.biffCommentPreview = excerpt;
     preview.toggleAttribute("data-unread", Boolean(thread.unreadCount));
     preview.toggleAttribute("data-busy", Boolean(marker.busy));
-    preview.title = `${marker.label}: ${excerpt}`;
+    preview.title = `${label}: ${excerpt}`;
     preview.setAttribute(
       "aria-label",
       `Open comments on line ${thread.location.line}: ${preview.title}`,
@@ -294,6 +298,14 @@ function syncPreviews(
       open({ line: thread.location, threadId: thread.id, anchor: prepareCommentAnchor(row) });
     };
   }
+}
+
+/** The author of the thread's newest unread reply, or undefined when the reader has read them all. */
+function unreadReplier(thread: LineThread): string | undefined {
+  const unread = thread.comments
+    .slice(1)
+    .filter((comment) => thread.unreadKeys?.includes(comment.readKey ?? `github:${comment.id}`));
+  return unread.at(-1)?.user.login;
 }
 
 /** Compare GitHub file coordinates without confusing old and new sides. */

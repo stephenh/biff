@@ -1,5 +1,5 @@
 import { savePendingReview, readPendingReview } from "./pendingReviews";
-import { updateDiscussion, readDiscussion } from "./discussionThreads";
+import { notifyDiscussion, updateDiscussion, readDiscussion } from "./discussionThreads";
 import { needsPrComparison } from "../progress/logicalHunks";
 import { beginHunkGeneration } from "../progress/hunkGenerations";
 import { queryHasHunks } from "../progress/hunkStore";
@@ -379,6 +379,9 @@ export class ThreadSync {
       const identity = queryReviewByAlias(this.storage.db, alias)!;
       upsertAttachmentHead(this.storage.db, identity.id, pr.head.sha, pr.base.sha);
     });
+    // `updateDiscussion` wakes open tabs only when a thread changed. Without threads, they would
+    // miss the push.
+    if (previous && !changes.length) notifyDiscussion(this.storage);
   }
 
   /** The hunks between two commits, from the cache when Biff has already read that comparison. */

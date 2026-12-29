@@ -107,6 +107,7 @@ export interface GitHubClient {
   // Diffs and commits
   pullRequestDiff(repo: string, number: number, commit: string): Promise<PullRequestDiff>;
   patch(repo: string, base: string, head: string): Promise<string>;
+  commits(repo: string, number: number): Promise<Commit[]>;
   verifiedPrDiff(
     repo: string,
     number: number,
@@ -393,7 +394,7 @@ export class GhClient implements GitHubClient {
       : [];
     if (pr.changed_files === undefined || files.length !== pr.changed_files)
       throw new Error("Incomplete diff; follow-ups were retained");
-    const commits = await this.gh.pages<Commit>(`${pullEndpoint(repo, number)}/commits`);
+    const commits = await this.commits(repo, number);
     if ((await this.pullRequest(repo, number)).head.sha !== head)
       throw new Error("PR changed while refreshing follow-ups; retrying on the next refresh");
     return { patch: hideWhitespace(raw), commits: commits.map((commit) => commit.sha) };
@@ -459,10 +460,9 @@ export class GhClient implements GitHubClient {
    * give line comments the coordinates of a different diff.
    */
   async pullRequestDiff(repo: string, number: number, commit: string): Promise<PullRequestDiff> {
-    const endpoint = pullEndpoint(repo, number);
     const [pr, commits] = await Promise.all([
       this.pullRequest(repo, number),
-      this.gh.pages<Commit>(`${endpoint}/commits`),
+      this.commits(repo, number),
     ]);
     if (commit !== "all" && !commits.some((entry) => entry.sha === commit))
       throw new Error("That commit is not in this PR. Refresh the commit list.");
@@ -478,6 +478,11 @@ export class GhClient implements GitHubClient {
       "Accept: application/vnd.github.diff",
     ]);
     return { pr, commits, patch: hideWhitespace(patch), commit };
+  }
+
+  /** The PR's commits, oldest first. */
+  async commits(repo: string, number: number): Promise<Commit[]> {
+    return this.gh.pages<Commit>(`${pullEndpoint(repo, number)}/commits`);
   }
 
   /** Fetch immutable full-PR comparisons for hunk anchors without re-reading mutable metadata. */

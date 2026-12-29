@@ -11,6 +11,7 @@ import {
 import { ReloadButton } from "../ui/ReloadButton";
 import { usePullRequestDiscussion } from "../discussions/usePullRequestDiscussion";
 import { pullRequestSources, usePullRequestDiff } from "../pullRequests/usePullRequestDiff";
+import { PullRequestUpdateNotice } from "../pullRequests/PullRequestUpdateNotice";
 import { ActivityIndicator } from "../resources/ActivityIndicator";
 import { useResource } from "../resources/resource";
 import { useResourceEvents } from "../resources/resourceEvents";
@@ -144,7 +145,19 @@ function MobilePRContent(props: { title: string; pr: PullRequestRef; review: Pul
     load: pullRequestSources(pr, data).loadDiffFiles,
   };
   return (
-    <MobileReader title={props.title} diff={diff} comments={mobileComments(local, discussion)}>
+    <MobileReader
+      title={props.title}
+      diff={diff}
+      comments={mobileComments(local, discussion)}
+      update={
+        <PullRequestUpdateNotice
+          pr={pr}
+          pullRequest={data.pr}
+          latest={discussion.pendingReview.content}
+          unsent={discussion.composer.unsent}
+        />
+      }
+    >
       {discussion.unsentEdits}
       {discussion.composerContent ?? <BiffThreadComposer local={local} docked />}
     </MobileReader>
@@ -190,6 +203,8 @@ function MobileReader(props: {
   error?: string;
   diff?: MobileDiff;
   comments?: MobileComments;
+  /** The update notice, which replaces the title. Empty while the reader has the latest diff. */
+  update?: ReactNode;
   children?: ReactNode;
 }) {
   const [discussion, setDiscussion] = useState(false);
@@ -219,6 +234,7 @@ function MobileReader(props: {
       <div className="mobile-bar">
         <Link href="/mobile">‹ Reviews</Link>
         <strong>{props.title}</strong>
+        {props.update}
         {props.diff && props.comments && (
           <button aria-pressed={discussion} onClick={() => setDiscussion(!discussion)}>
             {discussion ? "Back to code" : `Threads · ${props.comments.allThreads.length}`}
