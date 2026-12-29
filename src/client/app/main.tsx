@@ -8,6 +8,7 @@ import { PullRequestReview } from "../pullRequests/PullRequestReview";
 import { CollapseDeletedContext, ReadingTypographyContext, useReadingSettings } from "./Settings";
 import { WorkingCopyCollaboration } from "../workingCopies/WorkingCopyCollaboration";
 import { useNavigationShortcuts } from "../navigation/useNavigationShortcuts";
+import { ReloadNotice } from "./ReloadNotice";
 import { NavigationTarget, ShellNavigation } from "./ShellNavigation";
 import { pullRequestRoute, workingCopyRoute } from "../navigation/fileRoute";
 import "./style.css";
@@ -125,6 +126,7 @@ function InstallableApp() {
 createRoot(document.getElementById("root")!).render(
   <>
     <InstallableApp />
+    <ReloadNotice />
     <Switch>
       <Route path="/mobile">
         <ErrorBoundary>

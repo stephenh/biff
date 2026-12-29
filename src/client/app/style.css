@@ -3778,8 +3778,10 @@ html:has(.review-dialog[open], .file-comments[open]) {
   color: var(--muted);
 }
 
-/* A file edit the server did not write, with the reader's choices. */
-.file-edit-notice {
+/* Notices that wait for the reader to act. Either the server refused to save a file edit, or a
+   script didn't load (see `ReloadNotice`). */
+.file-edit-notice,
+.reload-notice {
   position: fixed;
   z-index: 30;
   left: 50%;
