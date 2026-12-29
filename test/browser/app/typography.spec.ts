@@ -1,3 +1,4 @@
+import { openLongContext } from "../support/diffViewer";
 import { expect, test, type Biff } from "../support/server";
 
 test.describe("Typography", () => {
@@ -174,6 +175,17 @@ test.describe("Typography", () => {
     const number = (await page.locator("[data-line-number-content]").last().boundingBox())!;
     // Then the middle of the number is level with the middle of the code
     expect(number.y + number.height / 2).toBeCloseTo(code.y + code.height / 2, 0);
+  });
+
+  test("the unmodified lines label is as small as a comment preview", async ({ page, biff }) => {
+    // Given a review whose hunks have unmodified lines between them
+    await page.clock.install();
+    // When the review opens
+    await openLongContext(page, biff);
+    // Then the label is 12px, like a comment preview, rather than the 22px of the code
+    await expect(
+      page.locator("[data-gutter] [data-unmodified-lines]").filter({ visible: true }),
+    ).toHaveCSS("font-size", "12px");
   });
 });
 
