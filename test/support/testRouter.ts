@@ -1,8 +1,9 @@
 import { initTRPC } from "@trpc/server";
 import type { Conversation, GitHubComment } from "../../src/shared/discussions/githubComments";
 import type { Services } from "../../src/server/daemon/services";
-import { prepareLocalReview } from "../../src/server/reviews/prepareLocalReview";
+import { startSession } from "../../src/server/agentSessions/agentSessionsRouter";
 import type { AgentSession } from "../../src/shared/agentSession";
+import type { PullRequestRef } from "../../src/server/trpc/refs";
 import {
   deleteWorkingCopy,
   upsertWorkingCopy,
@@ -177,29 +178,23 @@ export const testRouter = t.router({
       }),
   }),
 
-  /** Agent review sessions, which let an agent reply to the reader's threads in a working copy. */
+  /** Agent sessions, which let an agent reply to the reader's threads on a working copy or a PR. */
   agentSessions: t.router({
     /**
-     * Start a session on a working copy's unbookmarked review, as `biff review start` does.
+     * Start a session on a working copy's unbookmarked review, or on `pr`, as `biff review start`
+     * does.
      *
      * `agentSessions.start` first registers the path with real jj or Git, and a fake working copy has
      * no real repository. So this starts the session the same way for a registered working copy.
      */
     create: t.procedure
-      .input((input: unknown) => input as { workingCopy: string })
-      .mutation(async (options): Promise<AgentSession> => {
-        const services = options.ctx.server.services;
-        const snapshot = await services.workingCopies.bookmarkSnapshot(
-          options.input.workingCopy,
-          "",
-        );
-        const review = await prepareLocalReview(
-          services.storage,
-          snapshot,
-          services.github,
-          services.workingCopies,
-        );
-        return services.agentSessions.start(review, "");
+      .input(
+        (input: unknown) =>
+          input as { workingCopy: string; pr?: PullRequestRef; agentSession?: string },
+      )
+      .mutation((options): Promise<AgentSession> => {
+        const { workingCopy, pr, agentSession } = options.input;
+        return startSession(options.ctx.server.services, workingCopy, { pr }, agentSession ?? "");
       }),
   }),
 

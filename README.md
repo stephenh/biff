@@ -127,6 +127,14 @@ These **Ask AI** threads never go through GitHub, and are only visible to you.
 
 This features requires the Biff host to have `gh` configured with repository access, and Claude Code signed in with a Claude subscription (`claude auth login`).
 
+#### Send comments to the agent that opened a PR
+
+When your OpenCode agent opens a PR, the `/biff` skill has it attach itself with `biff review start --pr https://github.com/OWNER/REPO/pull/NUMBER`. While an agent is attached, the PR's comment composer shows **Send to agent** instead of **Ask AI**.
+
+Your comment goes straight into that OpenCode conversation. The agent pushes its fix to the PR and replies in the Biff thread. Your comment and its reply stay private in Biff.
+
+**Ask AI** returns when the agent's session finishes, or after seven days without activity. Agents on other hosts can't receive comments this way, so their PRs keep **Ask AI**.
+
 ### 8. Vim-Style Shortcuts Everywhere
 
 `j/k` for up/down in tables, `h/l` for left/right across files in the PR or tabs in a table, `space` to mark hunks as review or comments as read, `n/p` for next/preview unreviewed hunk, `r` to resolve comments, and many more.

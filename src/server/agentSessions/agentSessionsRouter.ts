@@ -3,7 +3,11 @@ import { replyToThread, resolveBiffThread } from "../discussions/discussionActio
 import { prepareLocalReview } from "../reviews/prepareLocalReview";
 import { CommentText, RequiredSubmissionId } from "../trpc/schemas";
 import { procedure, router, stopSignal } from "../trpc/init";
-import type { AgentSession } from "../../shared/agentSession";
+import type { AgentSession, SessionSummary } from "../../shared/agentSession";
+import { reviewAlias } from "../../shared/reviewAlias";
+import type { Services } from "../daemon/services";
+import { findOrCreateReview, recordPullRequest } from "../reviews/reviews";
+import { PullRequestRef } from "../trpc/refs";
 
 /** One agent session, by the UUID `biff review start` printed. */
 const SessionRef = type({ id: /^[a-f0-9-]{36}$/ });
@@ -30,45 +34,32 @@ export const agentSessionsRouter = router({
     options.ctx.services.agentSessions.dashboard(options.ctx.services.workingCopies),
   ),
 
-  /** Unfinished sessions, and finished ones with unacknowledged feedback, in a working copy (by ID or root path). */
-  list: procedure
-    .input(type({ workingCopy: Text }))
-    .query(async (options): Promise<AgentSession[]> => {
-      // The OpenCode plugin knows only its root path; resolve it at this boundary.
-      const workingCopy = (await options.ctx.services.workingCopies.list()).find(
-        (entry) =>
-          entry.id === options.input.workingCopy || entry.path === options.input.workingCopy,
-      );
-      return workingCopy ? options.ctx.services.agentSessions.list(workingCopy.id) : [];
-    }),
+  /** Unfinished sessions, and finished ones with unacknowledged feedback, in every working copy. */
+  list: procedure.query((options): SessionSummary[] => options.ctx.services.agentSessions.list()),
 
   /**
    * Register the working copy at `path` and start (or resume) a session for this `agentSession`.
    *
-   * Without `revision` or `bookmark`, the session reviews the working copy, not an inferred parent bookmark.
+   * The session reviews `revision`, `bookmark` or `pr`. Without any of them, it reviews the working
+   * copy, not an inferred parent bookmark.
    */
   start: procedure
-    .input(type({ path: Text, "revision?": Text, "bookmark?": Text, "agentSession?": Text }))
+    .input(
+      type({
+        path: Text,
+        "revision?": Text,
+        "bookmark?": Text,
+        "pr?": PullRequestRef,
+        "agentSession?": Text,
+      }),
+    )
     .mutation(async (options): Promise<AgentSession> => {
-      const input = options.input;
       const services = options.ctx.services;
-      if (input.revision !== undefined && input.bookmark !== undefined)
-        throw new Error("Choose a revision or a bookmark, not both.");
-      const workingCopy = await services.workingCopies.add(input.path);
-      // An omitted target uses the browser's unbookmarked scope so its comments reach this agent.
-      const snapshot =
-        input.revision === undefined || input.revision === "@"
-          ? await services.workingCopies.bookmarkSnapshot(workingCopy.id, input.bookmark ?? "")
-          : await services.workingCopies.revisionSnapshot(workingCopy.id, input.revision);
-      return options.ctx.services.agentSessions.start(
-        await prepareLocalReview(
-          services.storage,
-          snapshot,
-          services.github,
-          services.workingCopies,
-        ),
-        input.agentSession ?? "",
-      );
+      const { path, agentSession, ...target } = options.input;
+      if (Object.values(target).filter((value) => value !== undefined).length > 1)
+        throw new Error("Choose one of a revision, a bookmark or a PR.");
+      const workingCopy = await services.workingCopies.add(path);
+      return startSession(services, workingCopy.id, target, agentSession ?? "");
     }),
 
   /** The session as saved. */
@@ -195,3 +186,41 @@ export const agentSessionsRouter = router({
       return sessions.get(input.id);
     }),
 });
+
+/** Start (or resume) a session on one target in a registered working copy; see `start`. */
+export async function startSession(
+  services: Services,
+  workingCopy: string,
+  target: { revision?: string; bookmark?: string; pr?: PullRequestRef },
+  agentSession: string,
+): Promise<AgentSession> {
+  const { workingCopies, agentSessions, storage, github } = services;
+  const { revision, pr } = target;
+  let bookmark = target.bookmark;
+  if (pr) {
+    const current = await github.pullRequest(pr.repo, pr.number);
+    if (current.state === "closed") throw new Error("The PR is closed.");
+    // Create the PR's review now, so the agent can attach before the reader first opens the PR.
+    const head = current.head.sha;
+    await recordPullRequest(storage, reviewAlias(pr), [head], false, head);
+    // Show the agent's own copy of the PR's bookmark, which can have commits it hasn't pushed yet.
+    bookmark = current.head.ref;
+  }
+
+  // An omitted target uses the browser's unbookmarked scope so its comments reach this agent.
+  const snapshot = await prepareLocalReview(
+    storage,
+    revision === undefined || revision === "@"
+      ? await workingCopies.bookmarkSnapshot(workingCopy, bookmark ?? "")
+      : await workingCopies.revisionSnapshot(workingCopy, revision),
+    github,
+    workingCopies,
+  );
+
+  // Look up the PR's review only after preparing the snapshot. Preparing can merge that review into
+  // a local review and delete it, so an earlier ID could name a deleted review.
+  const review = pr && (await findOrCreateReview(storage, reviewAlias(pr)));
+  // Someone can reopen a PR, but Biff never reopens its review, and a refresh would leave it.
+  if (review?.closed) throw new Error("Biff ended this PR's review when the PR closed.");
+  return agentSessions.start(snapshot, agentSession, review?.id);
+}

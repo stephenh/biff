@@ -428,7 +428,7 @@ export class LocalWorkingCopyProvider implements WorkingCopyProvider {
  * Walking up from `path`, a jj workspace wins, even one colocated with Git. A `.git` found first
  * means a Git repository, such as a nested one or a linked worktree, and Git names its root.
  */
-export async function workingCopyRoot(path: string, run: RunCommand = runCommand): Promise<string> {
+async function workingCopyRoot(path: string, run: RunCommand = runCommand): Promise<string> {
   let directory = await realpath(path);
   while (true) {
     if (await isJjWorkspace(directory))

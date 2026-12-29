@@ -32,7 +32,11 @@ interface Props {
   onSaveComment(): void;
   onSaveReviewComment?(): void;
   onDeleteReviewComment?(): void;
-  onAsk?(): Promise<void>;
+  /**
+   * Send the text privately, to a new Claude conversation or to the coding agent on this PR. It is
+   * undefined for an existing comment, and while the reader moves a comment to a new line.
+   */
+  ask?: { target: "ai" | "agent"; send(): Promise<void> };
   onCommentChanged(): void;
   /** Save the open thread's resolution in the background. */
   onResolve?(resolved: boolean): void;
@@ -51,6 +55,8 @@ export function CommentOverlay(props: Props) {
   const alias = reviewAlias(props.pr);
   const localCommentKey = activityKeys.localComment(alias, props.selection.line);
   const [busy, setBusy] = useState(false);
+  const toAgent = props.ask?.target === "agent";
+  const askLabel = toAgent ? "Send to agent" : "Ask AI";
   const published = props.thread && !props.thread.pendingComment;
   const kind = props.thread?.kind;
   // The dialog's header shows Activity for the pending review, the composer, and mention suggestions.
@@ -75,14 +81,14 @@ export function CommentOverlay(props: Props) {
       : []),
   ];
 
-  /** Keep the question open until Biff accepts it. Activity offers Retry if the request fails. */
+  /** Keep the composer open until Biff accepts the text. Activity offers Retry if the request fails. */
   function ask() {
-    const send = props.onAsk;
+    const send = props.ask?.send;
     if (!send) return;
     backgroundWrite({
       id: localCommentKey,
       activityKey: localCommentKey,
-      label: `Ask AI · ${props.selection.line.path}:${props.selection.line.line}`,
+      label: `${askLabel} · ${props.selection.line.path}:${props.selection.line.line}`,
       send: async () => {
         setBusy(true);
         try {
@@ -184,14 +190,20 @@ export function CommentOverlay(props: Props) {
               Choose new line
             </button>
           )}
-          {props.onAsk && (
+          {props.ask && (
             <button
               className="ask-ai"
-              disabled={busy}
-              title="Ask Claude privately in Biff"
+              // Without text, Ask AI opens its own composer, but the agent needs a comment to act
+              // on.
+              disabled={busy || (toAgent && !props.body.trim())}
+              title={
+                toAgent
+                  ? "Send privately to the coding agent working on this PR"
+                  : "Ask Claude privately in Biff"
+              }
               onClick={ask}
             >
-              Ask AI
+              {askLabel}
             </button>
           )}
           <button

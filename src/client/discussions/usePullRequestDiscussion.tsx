@@ -141,9 +141,9 @@ export function usePullRequestDiscussion(
         onSaveReviewComment={composer.saveReviewComment}
         onDeleteReviewComment={composer.deleteReviewComment}
         onReanchor={!layout.docked && !active.embedded ? movePendingComment : undefined}
-        onAsk={
+        ask={
           !readThread && !composer.needsReanchoring && !reanchoring && local.review
-            ? composer.ask
+            ? { target: composer.askTarget, send: composer.ask }
             : undefined
         }
         onCommentChanged={conversation.refresh}

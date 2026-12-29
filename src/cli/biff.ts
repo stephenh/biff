@@ -18,7 +18,7 @@ const args = process.argv.slice(2);
 if (args.includes("--help")) {
   console.log(
     "biff --mobile-pr GITHUB_PR_URL  (print a mobile link without opening a browser)\n" +
-      "biff [@|@-|REV] [--no-open]\nbiff --dashboard\nbiff --prs\nbiff review start [--session ID] [--rev REV | --bookmark NAME] [--no-open]\nbiff review get|wait|refresh|finish ID\nbiff review wait ID [--after VERSION]\nbiff review reply ID THREAD --body TEXT\nbiff review resolve|reopen ID THREAD\nbiff review ack ID VERSION\n\nRegisters the current JJ or Git working copy and opens its diff. Agent reviews require a running Biff service and default to @. In Git, @ reviews working-tree edits and @- reviews HEAD; --bookmark selects a branch. BIFF_PORT defaults to 4567.",
+      "biff [@|@-|REV] [--no-open]\nbiff --dashboard\nbiff --prs\nbiff review start [--session ID] [--rev REV | --bookmark NAME | --pr GITHUB_PR_URL] [--no-open]\nbiff review get|wait|refresh|finish ID\nbiff review wait ID [--after VERSION]\nbiff review reply ID THREAD --body TEXT\nbiff review resolve|reopen ID THREAD\nbiff review ack ID VERSION\n\nRegisters the current JJ or Git working copy and opens its diff. Agent reviews require a running Biff service and default to @. In Git, @ reviews working-tree edits and @- reviews HEAD; --bookmark selects a branch, and --pr attaches the agent to a PR. BIFF_PORT defaults to 4567.",
   );
 } else {
   try {

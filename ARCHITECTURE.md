@@ -66,6 +66,8 @@ AGENTS.md has the rest of the conventions: table ownership, store names, file na
 
 Keep four things apart: a **review** is the durable record, a **review snapshot** is one immutable diff, an **agent session** is one agent's attachment, and a **GitHub PR** is remote state Biff saves a copy of.
 
+After opening a PR, an agent runs `biff review start --pr` to attach to it. Its session then shares the PR's review. While an `opencode:` session on that review is open, the discussion's `agentAttached` is true. The PR page then offers **Send to agent** instead of **Ask AI**: the private comment is an ordinary Biff thread, and the OpenCode plugin forwards it to the conversation.
+
 ## 4. Server structure
 
 **Layers.** A request goes through three layers:

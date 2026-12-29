@@ -39,6 +39,8 @@ import {
 } from "./anchorStore";
 import { newReviewId } from "../reviews/reviews";
 import { queryLatestRun, upsertAgentRun } from "../agentSessions/agentRunStore";
+import { queryHasOpenSession } from "../agentSessions/agentSessionStore";
+import { openCodePrefix, sessionCutoff } from "../../shared/agentSession";
 
 /**
  * A discussion as the server reads it, whose identity carries the review's ReviewId.
@@ -139,7 +141,13 @@ export function readDiscussion(
     const review = queryReviewByAlias(storage.db, alias);
     return review
       ? discussionOf(storage.db, review)
-      : { version: 0, humanChangeVersion: 0, threads: [], commentReads: [] };
+      : {
+          version: 0,
+          humanChangeVersion: 0,
+          threads: [],
+          commentReads: [],
+          agentAttached: false,
+        };
   });
 }
 
@@ -171,6 +179,7 @@ export async function updateDiscussion(
       humanChangeVersion,
       threads: structuredClone(before),
       commentReads: [...reads],
+      agentAttached: agentAttached(db, identity.id),
     };
     change(discussion);
     discussion.commentReads = [...new Set(discussion.commentReads ?? [])];
@@ -225,7 +234,10 @@ export function saveThreadChanges(
     if (!isDeepStrictEqual(previous.get(thread.id), thread)) store.save(review, thread);
 }
 
-/** Wake attached agents and browser streams. Call it after a discussion change commits. */
+/**
+ * Wake attached agents and browser streams. Call it after a discussion change commits, or after an
+ * agent session starts, refreshes or finishes.
+ */
 export function notifyDiscussion(storage: Storage): void {
   for (const listener of listeners(storage)) listener();
 }
@@ -403,5 +415,16 @@ function discussionOf(db: Database, identity: StoredReview): StoredDiscussion {
     humanChangeVersion: row.humanChangeVersion,
     threads: new DiscussionThreads(db).get(identity.id),
     commentReads: queryCommentReads(db, identity.id),
+    agentAttached: agentAttached(db, identity.id),
   };
+}
+
+/**
+ * Whether an OpenCode conversation is attached to the review.
+ *
+ * Other hosts don't count. Their agents may have stopped waiting without finishing the session, and
+ * the reader's comment would then go unanswered.
+ */
+function agentAttached(db: Database, review: ReviewId): boolean {
+  return queryHasOpenSession(db, review, openCodePrefix, sessionCutoff());
 }

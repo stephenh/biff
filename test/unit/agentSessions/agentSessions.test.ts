@@ -30,15 +30,15 @@ describe("agentSessions", () => {
     await storage.close();
   });
 
-  test("identical paths on different working copy identities do not resume the same session", async () => {
+  test("a conversation gets a separate session in each working copy, even at the same path", async () => {
     // Given a conversation on a desktop working copy
-    await sessions.start(snapshot("desktop"), "conversation");
+    const desktop = await sessions.start(snapshot("desktop"), "conversation");
 
     // When the same conversation identifier starts on a laptop at the same path
     const laptop = await sessions.start(snapshot("laptop"), "conversation");
 
-    // Then lookup is scoped by the working copy's central identity
-    expect((await sessions.list("laptop")).map((session) => session.id)).toEqual([laptop.id]);
+    // Then the laptop gets its own session
+    expect(laptop.id).not.toEqual(desktop.id);
   });
 
   test("moving a working copy path does not create a new agent conversation", async () => {

@@ -378,6 +378,9 @@ export function useLocalDiscussion(
     allThreads: reads.threads,
     markRead: reads.markRead,
     ready: data !== undefined,
+    /** Whether a coding agent receives this review's Biff comments as the reader posts them. */
+    agentAttached: Boolean(data?.agentAttached),
+    create,
     open,
     openFollowUp,
     resolveThread,
@@ -513,6 +516,7 @@ export function BiffThreadComposer(props: { local: LocalDiscussion; docked?: boo
       locating={local.locating}
       onChooseLine={local.needsLine ? () => local.chooseLine(true) : undefined}
       thread={thread}
+      agentAttached={local.agentAttached}
       viewer={local.viewer}
       outdated={local.needsLine || Boolean(thread && local.outdated(thread))}
       followUpReview={review}

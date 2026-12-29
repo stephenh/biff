@@ -215,7 +215,7 @@ export function storePullRequest(
 }
 
 /**
- * Name a single commit's review like any local review, and record the commit.
+ * Name an agent session's review like any local review, and record the session's commit.
  *
  * It inserts the review and its alias when they're missing, then upserts the commit.
  */
@@ -225,7 +225,11 @@ export function storeCommitReview(
   commitId: string,
   id: ReviewId,
 ): void {
-  insertReviewIfMissing(db, reviewAlias({ workingCopy, id }), id);
+  const alias = reviewAlias({ workingCopy, id });
+  // A PR's review can exist without an alias for this working copy, so add only the alias.
+  if (queryReviewById(db, id))
+    db.query("INSERT OR IGNORE INTO review_aliases (alias,review_id) VALUES (?,?)").run(alias, id);
+  else insertReviewIfMissing(db, alias, id);
   addCommits(db, id, "commit_position", [commitId]);
 }
 
@@ -371,7 +375,8 @@ export function queryLinkCandidates(db: Database): LinkCandidate[] {
  *
  * It updates `to`'s PR and versions from `from`, and updates `from`'s commits to belong to `to`.
  * When both reviews have the same commit, it updates `to`'s row and deletes `from`'s instead. Then
- * it updates `from`'s aliases and local bookmarks to point at `to`. Moved rows keep their IDs.
+ * it updates `from`'s aliases and local bookmarks to point at `to`. Moved rows keep their IDs. It
+ * also inserts an alias with `to`'s ID for each working copy that had one with `from`'s.
  * `reviewMerge.ts` moves the other stores' rows, then deletes `from` with `deleteReview`.
  */
 export function storeMergedReview(db: Database, from: ReviewId, to: ReviewId): void {
@@ -422,6 +427,13 @@ export function storeMergedReview(db: Database, from: ReviewId, to: ReviewId): v
         "UPDATE review_commits SET review_id=?,commit_position=?,bookmark_tip_position=?,pr_head_position=? WHERE id=?",
       ).run(to, ...positions, row.id);
   }
+  // An agent session moves to `to` with its review, and the browser names that review by the session's
+  // working copy. I.e. `jj/laptop/<from>` keeps working, and `jj/laptop/<to>` must work too.
+  db.query(`INSERT OR IGNORE INTO review_aliases (alias,review_id)
+    SELECT replace(alias,?1,?2),?2 FROM review_aliases WHERE review_id=?1 AND alias LIKE 'jj/%/'||?1`).run(
+    from,
+    to,
+  );
   db.query("UPDATE review_aliases SET review_id=? WHERE review_id=?").run(to, from);
   db.query("UPDATE local_reviews SET review_id=? WHERE review_id=?").run(to, from);
 }
