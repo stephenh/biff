@@ -7,6 +7,7 @@ import { CommentBadge, CommentHeader } from "./CommentHeader";
 import { FollowUpButton } from "../progress/FollowUpButton";
 import { CommentFrame } from "./CommentFrame";
 import { CommentMessages } from "./CommentMessages";
+import { ResolutionButton } from "./ThreadResolution";
 import type { useCommentReads } from "./useCommentReads";
 import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
@@ -38,7 +39,7 @@ interface Props {
    */
   ask?: { target: "ai" | "agent"; send(): Promise<void> };
   onCommentChanged(): void;
-  /** Save the open thread's resolution in the background. */
+  /** Resolve or reopen the published thread; undefined for a new or pending comment. */
   onResolve?(resolved: boolean): void;
   onReanchor?(): void;
   onAttachThread?(): void;
@@ -115,7 +116,7 @@ export function CommentOverlay(props: Props) {
         docked={props.selection.docked}
         reviewWide={props.selection.reviewWide}
         hideLine={Boolean(kind)}
-        hasMessages={Boolean(published && props.thread?.comments.length)}
+        thread={props.thread}
         outdated={props.thread?.outdated}
         busy={busy}
         activityKeys={overlayActivityKeys}
@@ -126,7 +127,13 @@ export function CommentOverlay(props: Props) {
       />
       <div className="comment-body">
         {published && (
-          <CommentMessages thread={props.thread} reads={props.reads}>
+          <CommentMessages
+            thread={props.thread}
+            reads={props.reads}
+            composer={composer}
+            busy={busy}
+            onResolve={(resolved) => props.onResolve?.(resolved)}
+          >
             {props.thread!.comments.map((comment) =>
               kind === "review" ? (
                 <Markdown key={comment.id} body={comment.body} />
@@ -214,21 +221,9 @@ export function CommentOverlay(props: Props) {
           >
             Post to GitHub
           </button>
-          {published &&
-            !kind &&
-            !props.selection.embedded &&
-            props.onResolve &&
-            props.thread?.resolved !== undefined && (
-              <button
-                className="thread-resolution"
-                disabled={
-                  !(props.thread.resolved ? props.thread.canReopen : props.thread.canResolve)
-                }
-                onClick={() => props.onResolve?.(!props.thread!.resolved)}
-              >
-                {props.thread.resolved ? "Reopen thread" : "Resolve thread"}
-              </button>
-            )}
+          {props.thread && props.onResolve && (
+            <ResolutionButton thread={props.thread} busy={busy} onResolve={props.onResolve} />
+          )}
           {published && !kind && props.thread && (
             <FollowUpButton review={props.pr} thread={`github:${props.thread.comments[0].id}`} />
           )}

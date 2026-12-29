@@ -27,6 +27,9 @@ export function useCommentReads(
   function markRead(thread: LineThread, selected = messageKeys(thread)) {
     if (!review || !activityKey) return;
     const keys = selected.filter((key) => messageKeys(thread).includes(key));
+    // Some messages need no receipt, such as the reader's own. Skip the save, which would send an
+    // empty list and add an entry to Activity.
+    if (!keys.length) return;
     backgroundWrite({
       activityKey,
       label: `Read ${thread.location.path}:${thread.location.line}`,

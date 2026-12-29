@@ -58,7 +58,7 @@ export const commentShortcuts: Shortcut[] = [
   { keys: "k", aliases: ["ArrowUp"], description: "Previous thread" },
   { keys: "h", aliases: ["ArrowLeft"], description: "This file" },
   { keys: "l", aliases: ["ArrowRight"], description: "Entire review" },
-  { keys: "Enter", description: "Open focused thread and reply" },
+  { keys: "Enter", description: "Open focused thread" },
 ];
 export const messageShortcuts: Shortcut[] = [
   { keys: "j", description: "Next comment" },

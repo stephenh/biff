@@ -183,7 +183,7 @@ test.describe("Line comments", () => {
     );
   });
 
-  test("r resolves and collapses the selected Biff thread", async ({ page, biff }) => {
+  test("R resolves and collapses the selected Biff thread", async ({ page, biff }) => {
     // Given a Biff thread selected in file comments
     const review = await createWorkingCopy(biff);
     await startThread(biff, review, question);
@@ -191,7 +191,7 @@ test.describe("Line comments", () => {
     await page.getByRole("button", { name: /^File comments \(/ }).click();
 
     // When resolve is pressed
-    await page.keyboard.press("r");
+    await page.keyboard.press("Shift+R");
 
     // Then the Biff thread is shown as resolved
     await expect(page.locator(".file-comment-thread")).toHaveAttribute("data-resolved", "");
@@ -211,24 +211,24 @@ test.describe("Line comments", () => {
     await expect(page.locator(".file-comment-thread")).toHaveAttribute("data-resolved", "");
   });
 
-  test("r resolves a drilled-in Biff thread without closing it", async ({ page, biff }) => {
+  test("R in an open Biff thread resolves it and returns to the list", async ({ page, biff }) => {
     // Given a Biff thread open inside file comments
     const review = await createWorkingCopy(biff);
     await startThread(biff, review, question);
     await openReview(page);
     await page.getByRole("button", { name: /^File comments \(/ }).click();
     await page.keyboard.press("Enter");
-    // And focus is outside the reply box
-    await page.getByRole("button", { name: "Back to file comments", exact: true }).focus();
+    await expect(page.locator("[data-comment-message]")).toBeFocused();
 
     // When resolve is pressed
-    await page.keyboard.press("r");
+    await page.keyboard.press("Shift+R");
 
-    // Then the same thread can be unresolved from within the detail view
-    await expect(page.getByRole("button", { name: "Unresolve thread", exact: true })).toBeVisible();
+    // Then the list shows the thread's row as resolved
+    await expect(page.locator(".file-comment-thread")).toBeFocused();
+    await expect(page.locator(".file-comment-thread")).toHaveAttribute("data-resolved", "");
   });
 
-  test("u unresolves a drilled-in Biff thread", async ({ page, biff }) => {
+  test("u in an open, resolved Biff thread reopens it", async ({ page, biff }) => {
     // Given a resolved Biff thread opened for reading
     const review = await createWorkingCopy(biff);
     await resolveThread(biff, review, await startThread(biff, review, question));
@@ -618,6 +618,148 @@ test.describe("Line comments", () => {
 
     // Then only the first answer has a receipt
     await expect.poll(() => commentReads(biff, review)).toEqual([`local:${first}`]);
+  });
+
+  test("r puts the caret at the end of an unsent reply", async ({ page, biff }) => {
+    // Given a thread with an unsent reply, read outside its reply box
+    const review = await createWorkingCopy(biff);
+    await agentReplies(biff, await startThread(biff, review, question), [answer]);
+    await openReview(page);
+    await page.getByRole("button", { name: "1 unread comment on line 3", exact: true }).click();
+    const reply = page.getByRole("textbox", { name: "Thread reply", exact: true });
+    await reply.fill("Draft");
+    await page.locator("[data-comment-message]").first().focus();
+
+    // When the reader presses r and keeps typing
+    await page.keyboard.press("r");
+    await page.keyboard.type(" continued");
+
+    // Then the new text follows the draft, without the r
+    await expect(reply).toHaveValue("Draft continued");
+  });
+
+  test("R in a thread's own dialog resolves the thread and closes the dialog at once", async ({
+    page,
+    biff,
+  }) => {
+    // Given a thread open beside its line, and a held resolution request
+    const review = await createWorkingCopy(biff);
+    await startThread(biff, review, question);
+    await openReview(page);
+    const held = await holdRequests(page, "review.resolveBiffThread");
+    await page.locator("[data-biff-comment-preview]").click();
+    await expect(page.locator("[data-comment-message]")).toBeFocused();
+
+    // When the reader presses R
+    await page.keyboard.press("Shift+R");
+
+    // Then the dialog and the thread's preview disappear at once
+    await expect(page.locator(".comment-overlay")).toHaveCount(0);
+    await expect(page.locator("[data-biff-comment-preview]")).toHaveCount(0);
+    await held.waitForHeld(1);
+    await held.release();
+  });
+
+  test("u in a thread's own dialog reopens the thread and leaves the dialog open", async ({
+    page,
+    biff,
+  }) => {
+    // Given a resolved thread open beside its line
+    const review = await createWorkingCopy(biff);
+    await resolveThread(biff, review, await startThread(biff, review, question));
+    await openReview(page);
+    await page.getByRole("button", { name: "1 comment on line 3", exact: true }).click();
+    await expect(page.locator("[data-comment-message]")).toBeFocused();
+
+    // When the reader reopens it
+    await page.keyboard.press("u");
+
+    // Then the open dialog offers to resolve it again
+    await expect(page.getByRole("button", { name: "Resolve thread", exact: true })).toBeVisible();
+  });
+
+  test("e edits the selected message when it is the reader's own", async ({ page, biff }) => {
+    // Given my question selected in its thread
+    const review = await createWorkingCopy(biff);
+    await agentReplies(biff, await startThread(biff, review, question), [answer]);
+    await openReview(page);
+    await page.getByRole("button", { name: "1 unread comment on line 3", exact: true }).click();
+    await page.locator("[data-comment-message]").first().focus();
+
+    // When the reader presses e
+    await page.keyboard.press("e");
+
+    // Then the editor opens with the question's text
+    const editor = page.getByRole("textbox", { name: "Edit comment", exact: true });
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue(question);
+  });
+
+  test("e does nothing on somebody else's message", async ({ page, biff }) => {
+    // Given the agent's answer selected in a thread with my question
+    const review = await createWorkingCopy(biff);
+    await agentReplies(biff, await startThread(biff, review, question), [answer]);
+    await openReview(page);
+    await page.getByRole("button", { name: "1 unread comment on line 3", exact: true }).click();
+    await expect(page.locator("[data-comment-message]").nth(1)).toBeFocused();
+
+    // When the reader presses e
+    await page.keyboard.press("e");
+
+    // Then no editor opens
+    await expect(page.getByRole("textbox", { name: "Edit comment", exact: true })).toHaveCount(0);
+  });
+
+  test("Escape cancels an edit and leaves the thread's dialog open", async ({ page, biff }) => {
+    // Given the reader is editing their question
+    const review = await createWorkingCopy(biff);
+    await startThread(biff, review, question);
+    await openReview(page);
+    await page.locator("[data-biff-comment-preview]").click();
+    await expect(page.locator("[data-comment-message]")).toBeFocused();
+    await page.keyboard.press("e");
+    await page.keyboard.type("Changed my mind");
+
+    // When the reader presses Escape
+    await page.keyboard.press("Escape");
+
+    // Then the original message is selected again, ready for the thread's keys
+    await expect(page.locator("[data-comment-message]")).toBeFocused();
+    await expect(page.locator("[data-comment-message] .markdown-text")).toHaveText(question);
+  });
+
+  test("saving an edit returns focus to the message", async ({ page, biff }) => {
+    // Given the reader changed their question
+    const review = await createWorkingCopy(biff);
+    await startThread(biff, review, question);
+    await openReview(page);
+    await page.locator("[data-biff-comment-preview]").click();
+    await expect(page.locator("[data-comment-message]")).toBeFocused();
+    await page.keyboard.press("e");
+    await page.getByRole("textbox", { name: "Edit comment", exact: true }).fill("Is 50 enough?");
+
+    // When the edit saves
+    await page.getByRole("button", { name: "Save changes", exact: true }).click();
+
+    // Then the changed message is selected again, ready for the thread's keys
+    await expect(page.locator("[data-comment-message] .markdown-text")).toHaveText("Is 50 enough?");
+    await expect(page.locator("[data-comment-message]")).toBeFocused();
+  });
+
+  test("canceling an edit leaves focus on the message, not on Delete", async ({ page, biff }) => {
+    // Given the reader is editing their question
+    const review = await createWorkingCopy(biff);
+    await startThread(biff, review, question);
+    await openReview(page);
+    await page.locator("[data-biff-comment-preview]").click();
+    await expect(page.locator("[data-comment-message]")).toBeFocused();
+    await page.keyboard.press("e");
+
+    // When the reader clicks Cancel, which then turns into the Delete button
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+
+    // Then the message is selected again
+    await expect(page.locator("[data-comment-message]")).toBeFocused();
   });
 
   test("own messages are read and only own messages expose editing", async ({ page, biff }) => {

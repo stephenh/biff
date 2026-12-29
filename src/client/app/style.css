@@ -1012,11 +1012,6 @@ input[type="range"] {
   padding: 3px 8px;
   font-size: 11px;
 }
-.file-comment-detail-actions {
-  display: flex;
-  justify-content: flex-end;
-  padding: 8px 18px;
-}
 .file-comment-thread[data-selected] {
   border-color: var(--accent);
   background: #1c1d2b;

@@ -56,7 +56,12 @@ export interface CommentSelection {
   /** The mobile reader keeps the composer below the diff instead of opening a dialog. */
   docked?: boolean;
   reviewWide?: boolean;
-  /** Called after a reply saves, so the comments browser can select the next thread. */
+  /** The reader opened the thread to reply, so focus the reply box instead of a message. */
+  replying?: boolean;
+  /**
+   * Called when a reply or a resolution closes the thread, so that the comments browser can select
+   * the next one.
+   */
   onSubmitted?: () => void;
 }
 

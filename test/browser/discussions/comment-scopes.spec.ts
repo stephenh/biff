@@ -9,7 +9,7 @@ import { expect, test, type Biff } from "../support/server";
 test.describe("Comment scopes", () => {
   test.use({ viewport: { width: 1600, height: 1100 }, reducedMotion: "reduce" });
 
-  test("a GitHub thread can be resolved from its comment dialog", async ({ page, biff }) => {
+  test("resolving a GitHub thread closes its comment dialog", async ({ page, biff }) => {
     // Given an unresolved GitHub thread
     await createPullRequest(biff);
     await comment(biff, { body: "Please fix this.", ...onReviews });
@@ -19,8 +19,8 @@ test.describe("Comment scopes", () => {
     // When the reader resolves it
     await page.getByRole("button", { name: "Resolve thread", exact: true }).click();
 
-    // Then the refreshed thread offers to reopen it
-    await expect(page.getByRole("button", { name: "Reopen thread", exact: true })).toBeEnabled();
+    // Then the dialog closes
+    await expect(page.locator(".comment-overlay")).toHaveCount(0);
   });
 
   test("a GitHub thread can be reopened from Review comments", async ({ page, biff }) => {
@@ -33,7 +33,7 @@ test.describe("Comment scopes", () => {
 
     // When the reader reopens it
     await page.locator(".file-comment-thread").first().click();
-    await page.getByRole("button", { name: "Unresolve thread", exact: true }).click();
+    await page.getByRole("button", { name: "Reopen thread", exact: true }).click();
 
     // Then the panel offers to resolve the open thread
     await expect(page.getByRole("button", { name: "Resolve thread", exact: true })).toBeEnabled();
@@ -54,7 +54,8 @@ test.describe("Comment scopes", () => {
     await page.getByRole("button", { name: "Resolve thread", exact: true }).click();
     await activityFailure(page);
 
-    // Then the action still reflects an open thread and permits retry
+    // Then the thread is still unresolved when the reader opens it again, and they can retry
+    await commentBadge(page).click();
     await expect(page.getByRole("button", { name: "Resolve thread", exact: true })).toBeEnabled();
   });
 
@@ -372,7 +373,7 @@ test.describe("Comment scopes", () => {
     await page.getByRole("button", { name: "File comments (0 unread)", exact: true }).click();
 
     // When the reader resolves the selected thread
-    await page.keyboard.press("r");
+    await page.keyboard.press("Shift+R");
     await activity(page, "Activity: Saving (1)").waitFor();
 
     // Then both scopes count only the threads that are still unresolved
@@ -395,7 +396,7 @@ test.describe("Comment scopes", () => {
     await page.getByRole("button", { name: "File comments (0 unread)", exact: true }).click();
 
     // When the server rejects the optimistic resolution
-    await page.keyboard.press("r");
+    await page.keyboard.press("Shift+R");
     await activityFailure(page);
 
     // Then both scope counts return to the last acknowledged unresolved state

@@ -331,12 +331,6 @@ export function useLocalDiscussion(
       : create(selection, body, submissionId);
   }
 
-  /** Resolve the open thread, or reopen it when it is already resolved. */
-  function toggleResolved() {
-    const target = lineThread(openThread());
-    resolveThread(target, !target.resolved);
-  }
-
   /** Edit one of the reader's messages in the open thread. */
   function editMessage(messageId: string, body: string): Promise<void> {
     return mutate((ref) =>
@@ -419,7 +413,6 @@ export function useLocalDiscussion(
     openFromList,
     close,
     save,
-    toggleResolved,
     editMessage,
     deleteMessage,
     publish,
@@ -542,7 +535,7 @@ export function BiffThreadComposer(props: { local: LocalDiscussion; docked?: boo
           ? local.ask(selection, body, id, stillEditing)
           : local.save(selection, body, id)
       }
-      onResolve={local.toggleResolved}
+      onResolve={local.resolveThread}
       onEdit={local.editMessage}
       onDelete={local.deleteMessage}
     />

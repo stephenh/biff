@@ -95,17 +95,22 @@ describe("fileComments", () => {
     expect(keys.filter((key) => key === "h" || key === "l")).toEqual([]);
   });
 
-  it("offers r to resolve a PR comment in Biff", () => {
+  it("offers R to resolve a PR comment in Biff", () => {
     // Given a focused, unresolved PR comment the reader can resolve
-    const thread = { ...makeThread("general", ""), kind: "general" as const, canResolve: true };
+    const thread: LineThread = {
+      ...makeThread("general", ""),
+      kind: "general",
+      resolved: false,
+      canResolve: true,
+    };
     const state = { ...shortcutState(), canResolve: true, thread };
 
     // When its shortcuts are listed
     const shortcuts = fileCommentShortcuts(state);
 
-    // Then r says that it only resolves the comment in Biff
-    expect(shortcuts.find((shortcut) => shortcut.keys === "r")).toEqual({
-      keys: "r",
+    // Then R says that it only resolves the comment in Biff
+    expect(shortcuts.find((shortcut) => shortcut.keys === "R")).toEqual({
+      keys: "R",
       description: "Resolve comment in Biff",
     });
   });

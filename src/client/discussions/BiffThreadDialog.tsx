@@ -19,6 +19,7 @@ import { backgroundWrite } from "../resources/backgroundWrite";
 import { CommentFrame } from "./CommentFrame";
 import { CommentBadge, CommentHeader } from "./CommentHeader";
 import { CommentMessages } from "./CommentMessages";
+import { ResolutionButton, resolveOpenThread } from "./ThreadResolution";
 import { EditableComment } from "./EditableComment";
 import { FollowUpButton } from "../progress/FollowUpButton";
 import { useLocalDraft } from "./localDrafts";
@@ -56,7 +57,7 @@ export function BiffThreadDialog(props: {
   /** Save the text; `submissionId` lets the server ignore a repeat of the same message. */
   onSave(body: string, submissionId: string, stillEditing: () => boolean): Promise<void>;
   /** Resolve or reopen the thread in the background. */
-  onResolve(): void;
+  onResolve(thread: LineThread, resolved: boolean): void;
   onEdit(messageId: string, body: string): Promise<void>;
   onDelete(messageId: string): Promise<void>;
 }) {
@@ -127,6 +128,11 @@ export function BiffThreadDialog(props: {
     });
   }
 
+  /** Resolve or reopen the open thread. A new comment has no thread, and shows no control for this. */
+  function resolve(resolved: boolean) {
+    if (props.readThread) resolveOpenThread(props.readThread, resolved, props);
+  }
+
   // Keep the textarea's state while the reader uses the diff to pick another line.
   if (props.choosing) return null;
   const input = (
@@ -184,7 +190,7 @@ export function BiffThreadDialog(props: {
         reviewWide={props.selection.reviewWide}
         outdated={props.outdated}
         moved={props.readThread?.moved}
-        hasMessages={Boolean(props.thread?.messages.length)}
+        thread={props.readThread}
         busy={busy}
         activityKeys={threadActivityKeys}
         onClose={props.onClose}
@@ -216,7 +222,13 @@ export function BiffThreadDialog(props: {
         {props.outdated && props.thread && (
           <pre className="review-excerpt">{props.thread.anchor.excerpt}</pre>
         )}
-        <CommentMessages thread={props.readThread} reads={props.reads}>
+        <CommentMessages
+          thread={props.readThread}
+          reads={props.reads}
+          composer={composer}
+          busy={busy}
+          onResolve={resolve}
+        >
           {props.thread?.messages.map((message) => (
             <Fragment key={message.id}>
               {mixed && (
@@ -252,15 +264,8 @@ export function BiffThreadDialog(props: {
         {draft.error && <p role="alert">{draft.error}</p>}
         <div className="comment-actions">
           {!props.selection.docked && send}
-          {props.thread && !props.selection.embedded && (
-            <button
-              onClick={() => {
-                props.onResolve();
-                props.onClose();
-              }}
-            >
-              {props.thread.resolved ? "Reopen thread" : insight ? "Dismiss" : "Resolve thread"}
-            </button>
+          {props.readThread && (
+            <ResolutionButton thread={props.readThread} busy={busy} onResolve={resolve} />
           )}
           {followUp}
         </div>

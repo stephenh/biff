@@ -171,7 +171,7 @@ export interface ViewerComments {
   activityKeys?: string[];
   onRead?: (thread: LineThread) => void;
   /** Save a thread's resolution in the background; the owner shows the change immediately. */
-  onResolve?: (thread: LineThread, resolved: boolean, complete?: boolean) => void;
+  onResolve?: (thread: LineThread, resolved: boolean) => void;
   /** Open a line's threads or composer; without it, the viewer offers no comment controls. */
   onOpen?: (selection: CommentSelection) => void;
   onOpenFollowUpThread?: (id: string) => void;
@@ -1938,11 +1938,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
             threadContent={comments?.content}
             activeThreadId={comments?.activeId}
             onRead={comments?.onRead}
-            onComplete={
-              comments?.onResolve
-                ? (thread) => comments?.onResolve?.(thread, true, true)
-                : undefined
-            }
             onGoToCode={jumpToCode}
             onResolve={comments?.onResolve}
             onReply={(selection) => comments?.onOpen?.(selection)}
