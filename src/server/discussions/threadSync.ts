@@ -1,5 +1,5 @@
 import { savePendingReview, readPendingReview } from "./pendingReviews";
-import { updateDiscussion, readDiscussion } from "./discussionThreads";
+import { notifyDiscussion, updateDiscussion, readDiscussion } from "./discussionThreads";
 import { needsPrComparison } from "../progress/logicalHunks";
 import { beginHunkGeneration } from "../progress/hunkGenerations";
 import { queryHasHunks } from "../progress/hunkStore";
@@ -379,6 +379,11 @@ export class ThreadSync {
       const identity = queryReviewByAlias(this.storage.db, alias)!;
       upsertAttachmentHead(this.storage.db, identity.id, pr.head.sha, pr.base.sha);
     });
+    // Tell open tabs about the push, so they can offer the new diff. `updateDiscussion` tells them
+    // only when a thread changed, and this PR may have no threads. Skip the first sync, because Biff
+    // has no earlier head or base to compare.
+    if (previous && (previous.head !== pr.head.sha || previous.base !== pr.base.sha))
+      notifyDiscussion(this.storage);
   }
 
   /** The hunks between two commits, from the cache when Biff has already read that comparison. */

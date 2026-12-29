@@ -137,6 +137,36 @@ test.describe("send to agent", () => {
     await expect(page.getByText("Outdated snapshot")).toHaveCount(0);
   });
 
+  test("the line under the code says who sent an unread reply", async ({ page, biff }) => {
+    // Given a reader who sent the agent a comment
+    await createPullRequest(biff);
+    const session = await attachAgent(biff);
+    await page.goto(`/pr/${alias}`);
+    await sendComment(page, "Rename this");
+    // When the agent replies
+    await reply(biff, session, "Done");
+    // Then the reader sees who replied without opening the thread
+    await expect(
+      page.locator('[data-biff-comment-preview][data-thread-type="local"]'),
+    ).toHaveAccessibleName("Open comments on line 1: Local · Agent replied: Rename this");
+  });
+
+  test("the mobile page offers to load a newly pushed commit", async ({ page, biff }) => {
+    // Given a reader who sent the agent a comment from their phone
+    await createPullRequest(biff);
+    const session = await attachAgent(biff);
+    await page.goto(`/mobile/pr/${alias}`);
+    await page.locator('[data-line-type="change-addition"][data-line="1"]').click();
+    await page.getByLabel("Inline comment").fill("Rename this");
+    await page.getByRole("button", { name: "Send to agent" }).click();
+    await expect(page.getByLabel("Inline comment")).toHaveCount(0);
+    // When the agent pushes its fix and replies
+    await pushLineAbove(biff);
+    await reply(biff, session, "Done");
+    // Then the reader can load the new commit when they are ready
+    await expect(page.getByRole("button", { name: "1 new commit", exact: true })).toBeEnabled();
+  });
+
   test("a reply to the agent goes back to its session", async ({ page, biff }) => {
     // Given an agent that answered the reader's comment
     await createPullRequest(biff);
@@ -146,13 +176,7 @@ test.describe("send to agent", () => {
     await page.getByLabel("Inline comment").fill("Rename this");
     await page.getByRole("button", { name: "Send to agent" }).click();
     await expect(page.getByLabel("Inline comment")).toHaveCount(0);
-    const { threads } = await biff.api.agentSessions.get.query({ id: session });
-    await biff.api.agentSessions.reply.mutate({
-      id: session,
-      threadId: threads[0]!.id,
-      body: "To what?",
-      submissionId: crypto.randomUUID(),
-    });
+    await reply(biff, session, "To what?");
     // When the reader replies in the thread
     await page.locator('[data-biff-comment-preview][data-thread-type="local"]').click();
     await page.getByRole("textbox", { name: "Thread reply", exact: true }).fill("To limit");
@@ -209,6 +233,17 @@ async function sendComment(page: Page, body: string): Promise<void> {
   await page.getByLabel("Inline comment").fill(body);
   await page.getByRole("button", { name: "Send to agent" }).click();
   await expect(page.getByLabel("Inline comment")).toHaveCount(0);
+}
+
+/** Reply to the reader's comment as the agent. */
+async function reply(biff: Biff, session: string, body: string): Promise<void> {
+  const { threads } = await biff.api.agentSessions.get.query({ id: session });
+  await biff.api.agentSessions.reply.mutate({
+    id: session,
+    threadId: threads[0]!.id,
+    body,
+    submissionId: crypto.randomUUID(),
+  });
 }
 
 /** Push a commit that adds a line above the PR's changed line. */

@@ -199,6 +199,14 @@ export class PullRequestReads {
           startedAt,
         );
     }
+    // Someone may have pushed since the last read. `refresh` moves the PR's threads to the new diff,
+    // and tells open tabs to offer it. It reads GitHub again and can fail, so run it after the steps
+    // that need only the saved conversation.
+    if (saved && overview.status === "fulfilled")
+      await this.threadSync.refresh(repo, number, undefined, {
+        head: overview.value.head.sha,
+        base: overview.value.base.sha,
+      });
     for (const result of [overview, status, discussion])
       if (result.status === "rejected") throw result.reason;
   }

@@ -16,6 +16,7 @@ import { prCommentRouter } from "../discussions/prCommentRouter";
 import { pendingReviewRouter } from "../discussions/pendingReviewRouter";
 import { prFileRouter } from "./prFileRouter";
 import { procedure, router } from "../trpc/init";
+import { CommitSha } from "../trpc/schemas";
 import { findAliasReviewId, PullRequestRef } from "../trpc/refs";
 import type {
   CachedRead,
@@ -89,6 +90,22 @@ export const prRouter = router({
         },
       );
       return { ...diff, reconciliation: true };
+    }),
+
+  /**
+   * How many commits the PR has after `head`, the commit on screen, or null when the PR no longer
+   * contains `head`.
+   */
+  newCommits: procedure
+    .input(type({ pr: PullRequestRef, head: CommitSha }))
+    .query(async (options): Promise<number | null> => {
+      const { pr, head } = options.input;
+      const commits = await options.ctx.services.github.commits(pr.repo, pr.number);
+      // GitHub lists the oldest commit first. I.e. with `head` at index 0 of 3 commits, 2 are new.
+      // A rebase or an amend gives old commits new IDs. Biff can't tell those from new work, so it
+      // gives no count.
+      const index = commits.findIndex((commit) => commit.sha === head);
+      return index === -1 ? null : commits.length - 1 - index;
     }),
 
   /** Where this PR sits in its stack of open PRs, or null when it is not stacked. */

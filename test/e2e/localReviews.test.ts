@@ -861,8 +861,8 @@ describe("localReviews", () => {
       await reply.fill("Why");
       // When the agent changes the snapshot in the middle of the reply
       await writeFile(join(repo, "example.ts"), "export const value = 3;\n");
-      const refreshed = await biff.agentSessions.refresh.mutate({ id: review.id });
-      await page.getByTitle(refreshed.snapshot.selected.commit_id, { exact: true }).waitFor();
+      await biff.agentSessions.refresh.mutate({ id: review.id });
+      await page.getByRole("status", { name: "Review update" }).waitFor();
       await page.keyboard.type(" again?");
       // Then typing continues in the same reply box
       await browserExpect(reply).toHaveValue("Why again?");
@@ -1421,6 +1421,9 @@ describe("localReviews", () => {
 
   /** Start a comment on the new version of example.ts, with the caret after the first word. */
   async function openDraft(page: Page) {
+    // Hold the page's first refresh, so the page keeps showing the agent's edits at once. After that
+    // refresh, an edit waits for the reader to load it, and the code under the draft wouldn't move.
+    await holdRequests(page, "agentSessions.refresh");
     await page.goto(`${uiOrigin}/workspaces/${review.snapshot.workingCopy.id}?review=${review.id}`);
     await page.locator('[data-content] > [data-line-type="change-addition"]').click();
     await page.keyboard.press("c");

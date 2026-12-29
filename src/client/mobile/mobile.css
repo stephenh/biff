@@ -45,6 +45,18 @@
   border: 0;
   font-size: 15px;
 }
+.mobile-bar > a {
+  white-space: nowrap;
+}
+/* A phone's bar is too narrow for the title and the update notice, so hide the title until the
+   reader loads the update. */
+.mobile-bar > strong:has(+ .update-notice) {
+  display: none;
+}
+.mobile-bar > .update-notice {
+  flex: 1;
+  justify-content: center;
+}
 .mobile-bar .reload-button {
   flex: 0 0 44px;
   justify-content: center;

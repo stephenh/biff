@@ -20,9 +20,9 @@ import { useDocumentTitle, useMediaQuery } from "../ui/reactHooks";
 import { LocalDiscussionPanel, BiffThreadComposer } from "../discussions/LocalDiscussion";
 import { ActiveTime } from "../progress/ActiveTime";
 import { backgroundWrite } from "../resources/backgroundWrite";
-import { activities, hasUnsavedWrites, useActivityEntries } from "../resources/activity";
 import { activityKeys } from "../resources/activityKeys";
 import { PullRequestStack } from "./PullRequestStack";
+import { PullRequestUpdateNotice } from "./PullRequestUpdateNotice";
 import { PullRequestStatusIndicators } from "./PullRequestStatusIndicators";
 import type { CodeLocation } from "../navigation/navigation";
 import { ReviewPage } from "../app/ReviewPage";
@@ -127,7 +127,7 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
               repository={repository}
               number={props.number}
             />
-            <span className="pr-update-slot" ref={setUpdateTarget} />
+            <span className="update-slot" ref={setUpdateTarget} />
           </div>
           {stack.data && (
             <PullRequestStack
@@ -227,12 +227,6 @@ function PullRequestContent(props: {
   const [focus, setFocus] = useState<(CodeLocation & { request: number }) | undefined>(
     initialCommentFocus,
   );
-  const comparisonChanged = Boolean(
-    (pendingReview.content.currentHead &&
-      pendingReview.content.currentHead !== pullRequest.head.sha) ||
-    (pendingReview.content.currentBase &&
-      pendingReview.content.currentBase !== pullRequest.base.sha),
-  );
   const { loadDiffFiles, symbolSource } = pullRequestSources(props.pr, props.review);
 
   /** Outdated GitHub discussions remain accessible even when their line no longer exists. */
@@ -277,9 +271,16 @@ function PullRequestContent(props: {
 
   return (
     <>
-      {comparisonChanged && props.updateTarget && (
-        <UpdateNotice target={props.updateTarget} unsent={composer.unsent} />
-      )}
+      {props.updateTarget &&
+        createPortal(
+          <PullRequestUpdateNotice
+            pr={props.pr}
+            pullRequest={pullRequest}
+            latest={pendingReview.content}
+            unsent={composer.unsent}
+          />,
+          props.updateTarget,
+        )}
       <LocalDiscussionPanel local={local} />
       {discussion.unsentEdits}
       {reanchoring?.kind === "pendingComment" && (
@@ -383,44 +384,6 @@ function PullRequestContent(props: {
       )}
       {!active?.embedded && composerContent}
     </>
-  );
-}
-
-/**
- * Offer to reload when the PR gets a new head or base, once nothing unsaved would be lost.
- *
- * The button stays disabled while a write is in flight or failed, or while a line comment has
- * unsent text.
- */
-function UpdateNotice(props: { target: HTMLElement; unsent: boolean }) {
-  const unsaved = hasUnsavedWrites(useActivityEntries());
-  const message = unsaved
-    ? "Finish saving or retry failed saves before reloading. Your saved comments are kept."
-    : props.unsent
-      ? "Save or clear your line-comment drafts before reloading. Your saved comments are kept."
-      : "Reload to review the latest code. Your saved comments are kept.";
-
-  /**
-   * Reload the page, but only when every write has saved and every line comment was sent, so
-   * nothing typed is lost.
-   */
-  function reloadReview() {
-    if (hasUnsavedWrites(activities.getSnapshot()) || props.unsent) return;
-    window.location.reload();
-  }
-
-  return createPortal(
-    <span className="pr-update-notice" role="status" aria-label="PR update" title={message}>
-      <button type="button" disabled={unsaved || props.unsent} onClick={reloadReview}>
-        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <circle cx="8" cy="8" r="6" />
-          <path d="M8 7v4m0-7v.5" />
-        </svg>
-        Update available
-      </button>
-      <span className="sr-only">{message}</span>
-    </span>,
-    props.target,
   );
 }
 

@@ -393,6 +393,11 @@ export class FakeGitHub implements GitHubClient {
     return { patch: currentDiff(pr), commits: pr.commits.map((commit) => commit.sha) };
   }
 
+  /** A copy of the PR's commits, oldest first. */
+  async commits(repo: string, number: number): Promise<Commit[]> {
+    return structuredClone(this.find(prAlias(repo, number)).commits);
+  }
+
   /** The merge base of the PR at `head`: its `mergeBase`, or else its base. */
   async mergeBase(repo: string, base: string, head: string): Promise<string> {
     const pr = this.pullRequests.find(

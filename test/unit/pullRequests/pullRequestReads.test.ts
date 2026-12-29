@@ -195,6 +195,33 @@ describe("pullRequestReads", () => {
     expect(calls).toEqual(1);
   });
 
+  it("marks a review bot's comments read even when moving the threads fails", async () => {
+    // Given a PR with a review bot's comment and no line comments
+    source.conversation = async () => ({
+      ...conversation(),
+      comments: [
+        {
+          id: 1,
+          body: "Looks fine",
+          user: { login: "greptile-apps[bot]" },
+          html_url: "https://github.com/comment/1",
+        },
+      ],
+      inline: [],
+    });
+    // And GitHub fails while Biff moves the PR's threads to the newest diff
+    const failing = {
+      refresh: async () => {
+        throw new Error("Diff unavailable");
+      },
+    };
+    reads = new PullRequestReads(storage, "me", source, failing, () => now);
+    // When Biff refreshes the PR
+    await reads.refresh("example/repo", 1);
+    // Then the bot's comment is read
+    expect((await readDiscussion(storage, scope)).commentReads).toEqual(["general:1"]);
+  });
+
   it("explicit Retry bypasses a failed refresh cooldown", async () => {
     // Given a failed cold load
     source.conversation = async () => {

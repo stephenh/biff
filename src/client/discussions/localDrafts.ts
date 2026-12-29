@@ -53,35 +53,60 @@ export function useQuestionDrafts(
   hasUnsentQuestion: boolean;
 } {
   const comparison = prAlias && `${prAlias}:${snapshot.baseCommitId}:${snapshot.commitId}`;
-  const [questions, setQuestions] = useState(() => new Set<string>());
+  // Follow-ups use the review's ID, so this prefix leaves them out.
+  const questions = useStoredDrafts(comparison && `${prefix}${comparison}:`, privateSuffix);
 
   function key(line: ReviewLine) {
     return localDraftKey(comparison, { line }, true);
   }
 
-  useLayoutEffect(() => {
-    if (!comparison) return;
-    const start = `${prefix}${comparison}:`;
+  return {
+    key,
+    hasDraft: (line) => questions.has(key(line)),
+    hasUnsentQuestion: Boolean(comparison && questions.size),
+  };
+}
 
-    /** Exclude follow-ups and the separate keys for submission IDs and line changes. */
-    function isQuestion(key: string) {
-      return key.startsWith(start) && key.endsWith(privateSuffix);
+/** The line of an unsent new comment on a local review, or undefined when there is none. */
+export function useUnsentLine(reviewId: string | undefined): ReviewLine | undefined {
+  // Only a new comment depends on its line number. A reply follows its thread to the new diff.
+  // A new comment's key ends with its line as JSON, I.e. `{"path":"a.ts","line":1,"side":"RIGHT"}`.
+  // A reply's key ends with its thread's ID.
+  const start = `${prefix}${reviewId}:`;
+  const [key] = useStoredDrafts(reviewId && `${start}{`, "}");
+  return key === undefined ? undefined : (JSON.parse(key.slice(start.length)) as ReviewLine);
+}
+
+/**
+ * The keys in localStorage that start with `start`, end with `end`, and hold nonblank text.
+ *
+ * `end` leaves out the separate keys for submission IDs and line changes. Without a `start`, the set
+ * is empty.
+ */
+function useStoredDrafts(start: string | undefined, end: string): ReadonlySet<string> {
+  const [drafts, setDrafts] = useState(() => new Set<string>());
+
+  useLayoutEffect(() => {
+    if (!start) return setDrafts(new Set());
+
+    function matches(key: string) {
+      return key.startsWith(start!) && key.endsWith(end);
     }
 
-    // Scan localStorage once per comparison. Later notifications identify the changed draft.
+    // Scan localStorage once per `start`. Later notifications identify the changed draft.
     try {
-      const keys = Object.keys(localStorage).filter((key) => isQuestion(key) && hasDraft(key));
-      setQuestions(new Set(keys));
+      const keys = Object.keys(localStorage).filter((key) => matches(key) && hasDraft(key));
+      setDrafts(new Set(keys));
     } catch {
-      // If the browser blocks storage, Biff can't check for saved questions.
-      setQuestions(new Set());
+      // If the browser blocks storage, Biff can't check for saved drafts.
+      setDrafts(new Set());
     }
 
     /** Update just the changed line. Typing more text in an existing draft leaves the set unchanged. */
     function update(key: string) {
-      if (!isQuestion(key)) return;
+      if (!matches(key)) return;
       const present = hasDraft(key);
-      setQuestions((current) => {
+      setDrafts((current) => {
         if (current.has(key) === present) return current;
         const next = new Set(current);
         if (present) next.add(key);
@@ -92,7 +117,7 @@ export function useQuestionDrafts(
 
     function stored(event: StorageEvent) {
       // localStorage.clear() reports a null key.
-      if (event.key === null) setQuestions(new Set());
+      if (event.key === null) setDrafts(new Set());
       else update(event.key);
     }
 
@@ -102,13 +127,8 @@ export function useQuestionDrafts(
       listeners.delete(update);
       window.removeEventListener("storage", stored);
     };
-  }, [comparison]);
-
-  return {
-    key,
-    hasDraft: (line) => questions.has(key(line)),
-    hasUnsentQuestion: Boolean(comparison && questions.size),
-  };
+  }, [start, end]);
+  return drafts;
 }
 
 /** Keep the open composer and its retry attached to the draft as the code moves. */
@@ -210,7 +230,10 @@ export function useLocalDraft(
   return { activityKey, body, error, edit, submit, acknowledge };
 }
 
-/** Only nonblank text can block a PR update or change how the comment shortcut opens a line. */
+/**
+ * Only nonblank text can block an update to a PR or an agent review, or change how the comment
+ * shortcut opens a line.
+ */
 function hasDraft(key: string): boolean {
   return Boolean(readBody(key).trim());
 }

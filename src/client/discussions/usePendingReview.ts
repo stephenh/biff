@@ -52,6 +52,8 @@ interface PendingReviewStore {
   sent: number;
   timer?: ReturnType<typeof setTimeout>;
   loading?: Promise<void>;
+  /** Something changed while `loading` was in flight, so its answer may already be old. */
+  reload?: boolean;
 }
 const stores = new Map<string, PendingReviewStore>();
 const saveDelayMs = 300;
@@ -141,10 +143,16 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
   /**
    * Show the server's pending review, unless this tab has edits it has not saved yet.
    *
-   * A forced load reads again even when the pending review is already loaded.
+   * A forced load reads again even when the pending review is already loaded. If a load is in
+   * flight, the forced one runs after it.
    */
   function load(force = false): Promise<void> {
-    if (store.loading) return store.loading;
+    if (store.loading) {
+      // I.e. a push lands after the server read the PR for the load in flight. Without a second
+      // load, this tab would never hear about it.
+      if (force) store.reload = true;
+      return store.loading;
+    }
     if (store.snapshot.loaded && !force) return Promise.resolve();
     const task = trpc.pr.pendingReview.query({ pr }).then(
       (remote) => {
@@ -160,7 +168,12 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
         });
       },
     );
-    store.loading = task.finally(() => (store.loading = undefined));
+    store.loading = task.finally(() => {
+      store.loading = undefined;
+      if (!store.reload) return;
+      store.reload = false;
+      if (!store.pending) return load(true);
+    });
     return store.loading;
   }
 
