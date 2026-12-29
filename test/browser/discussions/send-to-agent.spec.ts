@@ -86,6 +86,27 @@ test.describe("send to agent", () => {
     await expect(page.getByLabel("Inline comment")).toHaveValue("Rename this");
   });
 
+  test("a private comment on an older diff still reaches the agent", async ({ page, biff }) => {
+    // Given a reader drafting a comment on a PR with an attached agent
+    await createPullRequest(biff);
+    const session = await attachAgent(biff);
+    await page.goto(`/pr/${alias}`);
+    await openComposer(page);
+    await page.getByLabel("Inline comment").fill("Rename this");
+    // And the agent pushes a commit that adds a line above the reader's comment
+    await biff.fakes.pushes.create.mutate({
+      alias,
+      files: { [path]: { before: "const old = 1;\n", after: "// Sizes\nconst size = 1;\n" } },
+    });
+    // When the reader sends the comment without reloading
+    await page.getByRole("button", { name: "Send to agent" }).click();
+    await expect(page.getByLabel("Inline comment")).toHaveCount(0);
+    // Then the agent's session has the comment
+    expect((await biff.api.agentSessions.get.query({ id: session })).threads).toMatchObject([
+      { messages: [{ body: "Rename this" }] },
+    ]);
+  });
+
   test("a reply to the agent goes back to its session", async ({ page, biff }) => {
     // Given an agent that answered the reader's comment
     await createPullRequest(biff);

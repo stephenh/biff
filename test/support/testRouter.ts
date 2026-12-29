@@ -444,6 +444,9 @@ export const testRouter = t.router({
         const input = options.input;
         const pr = github.pr(input.alias);
         const head = input.head ?? String(pr.commits.length + 1).padStart(40, "c");
+        // Save the old head's diff before the head changes. GitHub can still compare older commits,
+        // and Biff asks for that diff when a reader comments from a tab opened earlier.
+        pr.comparisons[`${pr.base}...${pr.activity.head}`] = pr.patch;
         pr.activity.head = head;
         pr.commits.push(commitAt(head));
         pr.files[pr.base] = { ...pr.files[pr.base], ...side(input.files, "before") };
