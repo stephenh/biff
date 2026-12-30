@@ -90,15 +90,10 @@ export function PullRequestStack(props: {
                 aria-current={String(pr.number) === props.number ? "page" : undefined}
                 onClick={() => popup.current?.hidePopover()}
               >
-                <span className="pr-stack-position">{index + 1}</span>
-                <span className="pr-stack-details">
-                  <span className="pr-stack-title">{pr.title}</span>
-                  <span className="pr-stack-meta">
-                    #{pr.number}
-                    {String(pr.number) === props.number ? " · Current PR" : ""}
-                  </span>
-                </span>
                 <StackProgress progress={pr.progress} />
+                <span className="pr-stack-title">
+                  #{pr.number} {pr.title}
+                </span>
               </Link>
               {open && (
                 <StackStatus
@@ -117,12 +112,15 @@ export function PullRequestStack(props: {
   );
 }
 
-/** Missing or stale comparisons have unknown totals, not an empty completed review. */
+/** Show how many of a stacked PR's hunks are reviewed, or a dash when `progress` is undefined. */
 function StackProgress(props: { progress?: { reviewed: number; total: number } }) {
   const progress = props.progress;
   const label = progress
     ? `${progress.reviewed} of ${progress.total} hunks reviewed`
     : "Hunk progress unavailable for the current PR comparison";
+  // `progress` is undefined when Biff hasn't compared the PR at its current head and base. I.e. the
+  // author pushed after the reader last opened it. The total is unknown, so show an empty ring.
+  // A total of 0 means the PR has no hunks to review, so show a full ring.
   const fraction = progress ? (progress.total ? progress.reviewed / progress.total : 1) : 0;
   return (
     <span className="pr-stack-progress" title={label}>

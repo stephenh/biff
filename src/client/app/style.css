@@ -2215,51 +2215,35 @@ textarea::placeholder {
 .pr-stack-status:has(.pr-state-icon) > .pr-new-changes {
   grid-area: 1 / 4;
 }
+/* Put the hunk count below the ring, as the review header does in narrow windows. */
 .pr-stack-progress {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
   flex-shrink: 0;
-  min-width: 56px;
+  /* This width fits counts up to 999/999, so those rows' titles line up. A longer count pushes its
+     title to the right. */
+  min-width: 42px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 10px;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.pr-stack-position {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 26px;
-  height: 26px;
-  border: 1px solid var(--border-strong);
-  border-radius: 50%;
-  color: var(--muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.pr-stack-list a[aria-current="page"] .pr-stack-position {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.pr-stack-details {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
+/* These rows are taller than the rows in file lists, because the count sits below the ring. Draw the
+   ring larger than its default 16px, so it doesn't look too small here. */
+.pr-stack-progress > .file-progress {
+  width: 22px;
+  height: 22px;
 }
 .pr-stack-title {
   font-size: 13px;
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.pr-stack-meta,
 .pr-stack-order {
   color: var(--muted);
   font-size: 11px;
-}
-.pr-stack-order {
   margin: 10px 10px 0;
 }
 /* The header fits only one row below the title. A second row would push the title off the top, so
