@@ -595,6 +595,197 @@ test.describe("PR stack navigation", () => {
     );
   });
 
+  test("the open stack list counts an agent's new private reply as unread", async ({
+    page,
+    biff,
+  }) => {
+    // Given a private thread on a neighboring PR
+    await createPullRequests(biff, [{ ...linear[0], files: changes(["a"]) }, ...linear.slice(1)]);
+    const thread = await startThread(biff, 11, "a.ts");
+    // And the reader has the stack open on another PR
+    await page.goto("/pr/example/repo/22");
+    await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
+    const unread = page
+      .locator(".pr-stack-row")
+      .first()
+      .getByRole("img", { name: /unread/ });
+    await expect(page.locator(".pr-stack-row")).toHaveCount(3);
+    await expect(unread).toHaveCount(0);
+
+    // When an agent replies to the thread
+    await replyAsAgent(biff, 11, thread);
+
+    // Then that PR's row shows one unread thread
+    await expect(unread).toHaveAccessibleName("1 unread thread");
+  });
+
+  test("the open stack list shows a neighbor's status once GitHub answers", async ({
+    page,
+    biff,
+  }) => {
+    // Given a neighboring PR with failing CI and no saved status
+    await createPullRequests(biff, linear);
+    await biff.fakes.pullRequests.update.mutate({ alias: "example/repo/11", checks: "Failing" });
+    await page.goto("/pr/example/repo/22");
+
+    // When the reader opens the stack, which starts a refresh of that PR from GitHub
+    await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
+
+    // Then the failure appears without reopening the list
+    await expect(
+      page.locator(".pr-stack-row").first().getByRole("button", { name: "CI failing" }),
+    ).toBeVisible();
+  });
+
+  test("opening the stack list counts a teammate's new GitHub reply as unread", async ({
+    page,
+    biff,
+  }) => {
+    // Given the reader commented on a neighboring PR
+    await createPullRequests(biff, [{ ...linear[0], files: changes(["a"]) }, ...linear.slice(1)]);
+    const comment = { alias: "example/repo/11", path: "a.ts", line: 1 };
+    const root = await biff.fakes.comments.create.mutate({
+      ...comment,
+      author: "reviewer",
+      body: "Rename this",
+    });
+    // And a teammate replied on GitHub
+    await biff.fakes.comments.create.mutate({
+      ...comment,
+      author: "teammate",
+      body: "Done",
+      inReplyTo: root.id,
+    });
+    await page.goto("/pr/example/repo/22");
+
+    // When the reader opens the stack, which starts a refresh of that PR from GitHub
+    await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
+
+    // Then that PR's row shows one unread thread
+    await expect(
+      page
+        .locator(".pr-stack-row")
+        .first()
+        .getByRole("img", { name: /unread/ }),
+    ).toHaveAccessibleName("1 unread thread");
+  });
+
+  test("unread badges line up when one PR also shows New changes", async ({ page, biff }) => {
+    // Given PR 11 has new code since the reader approved it
+    await createPullRequests(biff, [{ ...linear[0], files: changes(["a"]) }, ...linear.slice(1)]);
+    await biff.fakes.reviews.create.mutate({
+      alias: "example/repo/11",
+      author: "reviewer",
+      state: "APPROVED",
+    });
+    await saveStatus(biff, 11);
+    await loadPullRequest(biff, 11);
+    await biff.fakes.pushes.create.mutate({
+      alias: "example/repo/11",
+      files: changes(["a", "b"]),
+    });
+    await loadPullRequest(biff, 11);
+    // And a teammate answered the reader in one thread of PR 11, and in ten threads of PR 33
+    for (const number of [11, ...Array<number>(10).fill(33)]) {
+      const comment = { alias: `example/repo/${number}`, path: "a.ts", line: 1 };
+      const root = await biff.fakes.comments.create.mutate({
+        ...comment,
+        author: "reviewer",
+        body: "Rename this",
+      });
+      await biff.fakes.comments.create.mutate({
+        ...comment,
+        author: "teammate",
+        body: "Done",
+        inReplyTo: root.id,
+      });
+    }
+    await saveStatus(biff, 11);
+    await saveStatus(biff, 33);
+
+    // When the reader opens the stack
+    await page.goto("/pr/example/repo/22");
+    await page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true }).click();
+    const list = page.locator(".pr-stack-list");
+    await list.getByText("New changes", { exact: true }).waitFor();
+    const first = await list
+      .getByRole("img", { name: "1 unread thread", exact: true })
+      .boundingBox();
+    const last = await list.getByRole("img", { name: "10 unread threads" }).boundingBox();
+
+    // Then both badges start at the same place
+    expect(first!.x).toBeCloseTo(last!.x, 1);
+  });
+
+  test("the stack list shows current hunk progress each time it opens", async ({ page, biff }) => {
+    // Given the reader has a PR open, and its neighbor has two unreviewed hunks
+    await createPullRequests(biff, [
+      { ...linear[0], files: changes(["a", "b"]) },
+      ...linear.slice(1),
+    ]);
+    await loadPullRequest(biff, 11);
+    await page.goto("/pr/example/repo/22");
+    // And the reader opened the list, which showed no reviewed hunks, then closed it
+    const trigger = page.getByRole("button", { name: "Stack: PR 2 of 3", exact: true });
+    await trigger.click();
+    const count = page.locator(".pr-stack-progress > span").first();
+    await expect(count).toHaveText("0/2");
+    await page.keyboard.press("Escape");
+
+    // When the reader reviews a hunk in another tab, then opens the list again
+    await approveHunks(biff, 11, 1);
+    await trigger.click();
+
+    // Then the list counts that hunk
+    await expect(count).toHaveText("1/2");
+  });
+
+  test("the stack list includes a PR that joined the stack after the page loaded", async ({
+    page,
+    biff,
+  }) => {
+    // Given the reader has the top PR of a two-PR stack open
+    await createPullRequests(biff, linear.slice(0, 2));
+    await page.goto("/pr/example/repo/22");
+    const trigger = page.getByRole("button", { name: "Stack: PR 2 of 2", exact: true });
+    await trigger.waitFor();
+    // And someone then stacks a third PR on it
+    await createPullRequests(biff, linear.slice(2));
+
+    // When Biff refreshes the stack, and the reader opens the list
+    await refreshStack(biff, 22);
+    await trigger.click();
+
+    // Then the list has the third PR
+    await expect(page.locator(".pr-stack-list .pr-stack-title")).toHaveText([
+      "#11 Add the storage layer",
+      "#22 Expose the review API",
+      "#33 Build the review interface",
+    ]);
+  });
+
+  test("the stack list still links to the next PR after the current PR merges", async ({
+    page,
+    biff,
+  }) => {
+    // Given the reader has the bottom PR open
+    await createPullRequests(biff, linear);
+    await page.goto("/pr/example/repo/11");
+    const trigger = page.getByRole("button", { name: "Stack: PR 1 of 3", exact: true });
+    await trigger.waitFor();
+    // And the PR then merges, so GitHub no longer returns it as an open PR
+    await biff.fakes.pullRequests.update.mutate({ alias: "example/repo/11", state: "MERGED" });
+
+    // When Biff refreshes the stack, the page reads it again, and the reader opens the list
+    await refreshStack(biff, 11);
+    await page.waitForResponse((response) => response.url().includes("/api/trpc/pr.stack?"));
+    await trigger.click();
+
+    // Then the next PR is still one click away
+    await page.getByRole("link").filter({ hasText: "Expose the review API" }).click();
+    await expect(page).toHaveURL("/pr/example/repo/22");
+  });
+
   test("switching stacked PRs opens the selected PR's complete diff", async ({ page, biff }) => {
     // Given the second PR in a two-PR stack, which a push gave a second commit
     const files = changes(["reviews"]);
@@ -616,6 +807,46 @@ test.describe("PR stack navigation", () => {
     await expect(page).toHaveURL("/pr/example/repo/11/f/reviews.ts");
   });
 });
+
+/** As the reader, start a private thread on line 1 of a PR's `file`, and return its ID. */
+async function startThread(biff: Biff, number: number, file: string): Promise<string> {
+  // Biff rejects comments on unknown commits. Opening the PR records its commits.
+  await loadPullRequest(biff, number);
+  const github = await biff.fakes.pullRequests.read.query({ alias: `example/repo/${number}` });
+  const discussion = await biff.api.review.createThread.mutate({
+    review: { repo: "example/repo", number },
+    path: file,
+    line: 1,
+    side: "RIGHT",
+    commitId: github.activity.head,
+    baseCommitId: github.base,
+    body: "Rename this",
+    submissionId: crypto.randomUUID(),
+  });
+  return discussion.threads[0]!.id;
+}
+
+/** Attach an agent to a PR, and reply privately to one of its threads. */
+async function replyAsAgent(biff: Biff, number: number, threadId: string): Promise<void> {
+  // An agent attaches from a working copy that has the PR's branch.
+  const github = await biff.fakes.pullRequests.read.query({ alias: `example/repo/${number}` });
+  await biff.fakes.workingCopies.create.mutate({
+    id: "fixture",
+    bookmark: github.headRef,
+    files: changes(["a"]),
+  });
+  const session = await biff.fakes.agentSessions.create.mutate({
+    workingCopy: "fixture",
+    pr: { repo: "example/repo", number },
+    agentSession: "opencode:ses_author",
+  });
+  await biff.api.agentSessions.reply.mutate({
+    id: session.id,
+    threadId,
+    body: "Fixed.",
+    submissionId: crypto.randomUUID(),
+  });
+}
 
 /**
  * Load a PR as a reader's browser would, and wait until the server has classified its diff.
@@ -664,13 +895,22 @@ function changes(names: string[]): Record<string, FileChange> {
 /**
  * Have Biff read and save a PR's status from GitHub, as an inbox refresh does for PRs in a queue.
  *
- * The stack shows neighbors' saved statuses; it doesn't fetch them from GitHub itself.
+ * The stack list then shows the status as soon as it opens, without waiting for GitHub.
  */
 async function saveStatus(biff: Biff, number: number): Promise<void> {
   const pr = { repo: "example/repo", number };
   await biff.api.pr.status.query({ pr, refresh: true });
   await expect
     .poll(async () => (await biff.api.pr.status.query({ pr })).sync.refreshing)
+    .toBe(false);
+}
+
+/** Have Biff read the repository's open PRs from GitHub now, rather than after two minutes. */
+async function refreshStack(biff: Biff, number: number): Promise<void> {
+  const pr = { repo: "example/repo", number };
+  await biff.api.pr.stack.query({ pr, refresh: true });
+  await expect
+    .poll(async () => (await biff.api.pr.stack.query({ pr })).sync.refreshing)
     .toBe(false);
 }
 

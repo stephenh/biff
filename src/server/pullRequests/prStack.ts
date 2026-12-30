@@ -1,13 +1,13 @@
+import type { StackedPullRequest, StackPosition } from "../../shared/pullRequests/pullRequests";
 import type { Database } from "bun:sqlite";
-import type { StackPosition } from "../../shared/pullRequests/pullRequests";
-import type { GitHubClient } from "../github/githubClient";
 import { queryPrHunkProgress } from "../progress/hunkStore";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { prAlias } from "../../shared/reviewAlias";
+import { unreadThreadCount } from "./conversation";
+import { queryOpenPullRequests } from "./pullRequestStore";
 
 interface Branch {
   ref: string;
-  sha?: string;
   repo: { full_name: string } | null;
 }
 export interface StackPullRequest {
@@ -18,30 +18,48 @@ export interface StackPullRequest {
 }
 
 /**
- * Where a PR sits in its stack of open PRs, with each stacked PR's review progress.
+ * Where a PR sits in its stack of open PRs, with each PR's review progress and unread threads.
  *
- * It loads apart from the diff, so the repository-wide lookup can't delay the diff.
+ * It's null when the PR isn't stacked, and undefined when Biff hasn't saved the PR as open. The
+ * browser polls this every few seconds, so it must not call GitHub or download a diff.
  */
-export async function prStack(
+export function prStack(
   db: Database,
-  github: Pick<GitHubClient, "openPullRequests">,
+  viewer: string,
   repo: string,
   number: number,
-): Promise<StackPosition | null> {
-  const pulls = await github.openPullRequests(repo);
-  const stack = stackPosition(pulls, number);
-  if (!stack) return stack;
+): StackPosition | null | undefined {
+  const pulls = new Map(queryOpenPullRequests(db, repo).map((pr) => [pr.number, pr]));
+  if (!pulls.has(number)) return undefined;
+  // A PR's base branch is always in the PR's own repository. An overview saved before Biff read
+  // `head.repo` lacks it, so the PR looks unstacked until the next refresh.
+  const stack = stackPosition(
+    [...pulls.values()].map((pr) => ({
+      number: pr.number,
+      title: pr.title,
+      base: { ref: pr.base.ref, repo: { full_name: repo } },
+      head: { ref: pr.head.ref, repo: pr.head.repo ?? null },
+    })),
+    number,
+  );
+  if (!stack) return null;
 
-  // The list already includes both SHAs. Never download a diff just to fill a stack badge.
-  for (const pr of stack.pulls) {
-    const source = pulls.find((entry) => entry.number === pr.number)!;
-    if (!source.head.sha || !source.base.sha) continue;
-    // A stacked PR nobody has opened in Biff has no review, and so no progress.
-    const review = queryReviewByAlias(db, prAlias(repo, pr.number));
-    const progress = review && queryPrHunkProgress(db, review.id, source.head.sha, source.base.sha);
-    if (progress) pr.progress = progress;
-  }
-  return stack;
+  return {
+    ...stack,
+    pulls: stack.pulls.map((entry) => {
+      const pr = pulls.get(entry.number)!;
+      const alias = prAlias(repo, entry.number);
+      // Biff may not have created a review for this PR, such as when the reader has never opened it.
+      // Without one, the PR has no progress.
+      const review = queryReviewByAlias(db, alias);
+      const progress = review && queryPrHunkProgress(db, review.id, pr.head.sha, pr.base.sha);
+      return {
+        ...entry,
+        ...(progress ? { progress } : {}),
+        unreadThreads: unreadThreadCount(db, alias, viewer, pr.user.login, review?.id),
+      };
+    }),
+  };
 }
 
 /**
@@ -50,7 +68,14 @@ export async function prStack(
  * Keep its shared ancestors, but stop at the next split instead of choosing a branch.
  * Each child after that split has its own stack and never includes its siblings.
  */
-export function stackPosition(pulls: StackPullRequest[], number: number): StackPosition | null {
+export function stackPosition(
+  pulls: StackPullRequest[],
+  number: number,
+): {
+  position: number;
+  total: number;
+  pulls: Pick<StackedPullRequest, "number" | "title">[];
+} | null {
   const selected = pulls.find((pr) => pr.number === number);
   if (!selected) return null;
   const ancestors: StackPullRequest[] = [];

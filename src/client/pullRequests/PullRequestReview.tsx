@@ -40,10 +40,15 @@ export function PullRequestReview(props: { owner: string; repo: string; number: 
   const commit = new URLSearchParams(useSearch()).get("commit") || "all";
   const [, navigate] = useLocation();
   const resource = usePullRequestDiff(pr, commit);
+  // `useResource` polls a `cached` read every 3 seconds, or every second while the server refreshes it
+  // from GitHub, but not in a hidden tab. Each poll reads only SQLite. Poll the stack while its list is
+  // closed too, so the list opens with current counts. After this PR
+  // merges, the server answers with no data, and `useResource` keeps the last stack. So the reader
+  // can still open the next PR.
   const stack = useResource<StackPosition | null>({
     key: `${alias}/stack`,
-    label: resourceLabel("Load PR stack", pr),
-    load: (signal) => trpc.pr.stack.query({ pr }, { signal }),
+    label: resourceLabel("Refresh PR stack", pr),
+    cached: (signal, refresh) => trpc.pr.stack.query({ pr, refresh }, { signal }),
   });
   const status = useResource<PullRequestStatus>({
     key: `${alias}/status`,

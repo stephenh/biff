@@ -1181,7 +1181,13 @@ describe("githubClient", () => {
         !args.includes("--paginate")
       )
         throw new Error("Expected paginated open PRs");
-      return JSON.stringify([[{ number: 10 }], [{ number: 20 }]]);
+      const pull = (number: number) => ({
+        number,
+        user: { login: "author" },
+        head: { sha: head, ref: "feature", repo: null },
+        base: { sha: base, ref: "main" },
+      });
+      return JSON.stringify([[pull(10)], [pull(20)]]);
     });
     // When the open PRs are read
     const pulls = await service.openPullRequests("example/project");

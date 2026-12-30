@@ -35,7 +35,11 @@ export interface PullRequest {
   state: string;
   draft: boolean;
   user: { login: string };
-  head: { sha: string; ref: string };
+  /**
+   * `repo` is the repository that holds the branch: a fork, or the PR's own repository. It's null
+   * when the fork was deleted, and missing from overviews Biff saved before it read this field.
+   */
+  head: { sha: string; ref: string; repo?: { full_name: string } | null };
   base: { sha: string; ref: string };
 }
 export interface Commit {
@@ -80,7 +84,16 @@ export interface FailedCheck {
 export interface StackPosition {
   position: number;
   total: number;
-  pulls: { number: number; title: string; progress?: { reviewed: number; total: number } }[];
+  pulls: StackedPullRequest[];
+}
+/** One PR in a stack, with its hunk progress and unread threads for its row in the stack list. */
+export interface StackedPullRequest {
+  number: number;
+  title: string;
+  /** Missing when Biff hasn't compared the PR at its saved head and base. */
+  progress?: { reviewed: number; total: number };
+  /** How many threads have an unread message, either on GitHub or from an agent in Biff. */
+  unreadThreads: number;
 }
 export interface MentionUser {
   login: string;
@@ -90,7 +103,7 @@ export interface MentionUser {
  * A PR resource's refresh state: when its saved copy was last refreshed, whether a refresh is
  * running, and the last refresh error.
  *
- * A read with no `data` is still loading; it never means the PR or its discussion is empty.
+ * A read with no `data` never means the PR or its discussion is empty; see `CachedRead`.
  */
 export interface RefreshState {
   updatedAt: number | null;
@@ -100,7 +113,8 @@ export interface RefreshState {
 /**
  * A PR's saved data and its refresh state.
  *
- * `data` is missing until Biff first saves it from GitHub.
+ * `data` is missing until Biff first saves it from GitHub. A stack read also omits it when the
+ * browser should keep showing its last stack; see `PullRequestReads.stack`.
  */
 export interface CachedRead<T> {
   data?: T;

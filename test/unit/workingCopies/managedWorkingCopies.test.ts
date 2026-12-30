@@ -210,6 +210,8 @@ describe("managedWorkingCopies", () => {
     // Given the PR status still shows the old head
     const remote = github.open("example/project/12", { head: await commit("First revision") });
     const held = github.hold("pullRequest");
+    // And GitHub hasn't listed the repository's open PRs yet
+    const list = github.hold("openPullRequests");
     // And a question has already checked out the new head
     const head = await commit("New revision");
     const cwd = await read(head);
@@ -222,6 +224,7 @@ describe("managedWorkingCopies", () => {
     await waitForCleanup(cwd);
     // Then Biff keeps the checkout for the overview's head
     expect(existsSync(cwd)).toBe(true);
+    list.release();
   });
 
   test("Biff uses the PR status to remove an old checkout when the overview fails", async () => {

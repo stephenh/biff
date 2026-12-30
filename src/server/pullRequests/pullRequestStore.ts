@@ -49,6 +49,20 @@ export function queryPullRequestRow(db: Database, id: string): PullRequestRow | 
   return db.query<PullRequestRow, [string]>("SELECT * FROM prs WHERE id=?").get(id) ?? undefined;
 }
 
+/**
+ * The saved overview of each open PR in a repository, for finding stacks.
+ *
+ * It includes PRs that don't concern the reader; the inbox lists only the PRs it tracks.
+ */
+export function queryOpenPullRequests(db: Database, repo: string): PullRequest[] {
+  return db
+    .query<{ overview_json: string }, [string]>(
+      "SELECT overview_json FROM prs WHERE repository=? AND state='OPEN' AND overview_json IS NOT NULL",
+    )
+    .all(repo)
+    .map((row) => JSON.parse(row.overview_json) as PullRequest);
+}
+
 /** Whether Biff has saved the PR. */
 export function queryHasPullRequest(db: Database, id: string): boolean {
   return Boolean(db.query("SELECT id FROM prs WHERE id=?").get(id));

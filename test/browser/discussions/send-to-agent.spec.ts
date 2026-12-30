@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { syncInbox } from "../support/inbox";
 import { failRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
 
@@ -149,6 +150,27 @@ test.describe("send to agent", () => {
     await expect(
       page.locator('[data-biff-comment-preview][data-thread-type="local"]'),
     ).toHaveAccessibleName("Open comments on line 1: Local · Agent replied: Rename this");
+  });
+
+  test("the inbox shows an agent's unread reply, and clears it once read", async ({
+    page,
+    biff,
+  }) => {
+    // Given a reader who sent the agent a comment, and the agent's private reply
+    await createPullRequest(biff);
+    const session = await attachAgent(biff);
+    await page.goto(`/pr/${alias}`);
+    await sendComment(page, "Rename this");
+    await reply(biff, session, "Done");
+    await syncInbox(biff);
+    // When the reader opens the thread from the PR's unread badge in the inbox, and marks it read
+    await page.goto("/prs");
+    const badge = page.getByRole("button", { name: "1 unread threads on PR 12", exact: true });
+    await badge.click();
+    await page.locator(".file-comment-thread").getByText("Rename this").click();
+    await page.getByRole("button", { name: "Mark comment read", exact: true }).click();
+    // Then the PR's row no longer shows an unread badge
+    await expect(page.locator(".unread-thread-trigger")).toHaveCount(0);
   });
 
   test("the mobile page offers to load a newly pushed commit", async ({ page, biff }) => {

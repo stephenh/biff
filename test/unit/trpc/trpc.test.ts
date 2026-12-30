@@ -4,23 +4,28 @@ import { createApi } from "../../../src/server/daemon/api";
 import { readDiscussion } from "../../../src/server/discussions/discussionThreads";
 import { findOrCreateReview } from "../../../src/server/reviews/reviews";
 import { Storage } from "../../../src/server/database/storage";
+import type { Services } from "../../../src/server/daemon/services";
 import { testServices } from "../../support/testServices";
 
 describe("trpc", () => {
   let storage: Storage;
+  let services: Services;
   let api: ReturnType<typeof createApi>;
   const origin = "http://127.0.0.1:4567";
 
   beforeEach(() => {
     storage = new Storage(":memory:");
-    api = createApi(testServices(storage, stackedGitHub()));
+    services = testServices(storage, stackedGitHub());
+    api = createApi(services);
   });
   afterEach(async () => {
     await storage.close();
   });
 
   test("pr.stack answers through the tRPC endpoint", async () => {
-    // Given PR 12 stacked on PR 11
+    // Given PR 12 stacked on PR 11, both saved
+    services.prReads.stack("example/project", 12, true);
+    await services.prReads.drain();
     // When the browser asks for PR 12's stack
     const response = await api(
       new Request(
@@ -32,12 +37,15 @@ describe("trpc", () => {
     expect(await response.json()).toEqual({
       result: {
         data: {
-          position: 2,
-          total: 2,
-          pulls: [
-            { number: 11, title: "Base change" },
-            { number: 12, title: "Top change" },
-          ],
+          data: {
+            position: 2,
+            total: 2,
+            pulls: [
+              { number: 11, title: "Base change", unreadThreads: 0 },
+              { number: 12, title: "Top change", unreadThreads: 0 },
+            ],
+          },
+          sync: { updatedAt: null, refreshing: false },
         },
       },
     });
@@ -97,7 +105,8 @@ describe("trpc", () => {
   test("a subscription streams the discussion as server-sent events", async () => {
     // Given a PR with review storage
     await findOrCreateReview(storage, "example/project/12");
-    const api = createApi(testServices(storage, stackedGitHub()));
+    const services = testServices(storage, stackedGitHub());
+    api = createApi(services);
     const input = encodeURIComponent(
       JSON.stringify({ review: { repo: "example/project", number: 12 } }),
     );

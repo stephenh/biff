@@ -2138,13 +2138,19 @@ textarea::placeholder {
   box-shadow: var(--popover-shadow);
   white-space: normal;
 }
+/* The rows share these columns: progress, title, unread threads and status. So a row with a long status,
+   such as "New changes", doesn't push its unread badge out of line with the others. */
 .pr-stack-list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   list-style: none;
   margin: 0;
   padding: 0;
 }
 .pr-stack-row {
-  display: flex;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
   border-radius: 6px;
 }
@@ -2163,11 +2169,11 @@ textarea::placeholder {
   outline: none;
 }
 .pr-stack-row > a {
-  display: flex;
-  flex: 1;
-  min-width: 0;
+  display: grid;
+  grid-column: span 3;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 12px;
+  column-gap: 12px;
   padding: 10px;
   border-radius: 6px;
   color: var(--text);
@@ -2179,7 +2185,6 @@ textarea::placeholder {
   grid-template-columns: repeat(2, 22px);
   column-gap: 4px;
   align-items: center;
-  flex-shrink: 0;
   padding-right: 10px;
 }
 .pr-stack-status > .pr-approved-check,
@@ -2220,9 +2225,7 @@ textarea::placeholder {
   display: grid;
   justify-items: center;
   gap: 2px;
-  flex-shrink: 0;
-  /* This width fits counts up to 999/999, so those rows' titles line up. A longer count pushes its
-     title to the right. */
+  /* This width fits counts up to 999/999, so the titles don't move when a count changes. */
   min-width: 42px;
   color: var(--muted);
   font-size: 10px;

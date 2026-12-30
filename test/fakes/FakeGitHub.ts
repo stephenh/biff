@@ -14,7 +14,6 @@ import {
   type InlinePendingComment,
   type ThreadResolution,
 } from "../../src/server/github/githubClient";
-import type { StackPullRequest } from "../../src/server/pullRequests/prStack";
 import type { ThreadSync } from "../../src/server/discussions/threadSync";
 import type {
   InboxTab,
@@ -307,23 +306,15 @@ export class FakeGitHub implements GitHubClient {
     return structuredClone(this.find(prAlias(repo, number)).failedChecks);
   }
 
-  /** Every open PR in the repository, with its branches, as a stack lookup reads them. */
-  async openPullRequests(repo: string): Promise<StackPullRequest[]> {
+  /** Every open PR in the repository. */
+  async openPullRequests(repo: string): Promise<PullRequest[]> {
     return this.pullRequests
       .filter(
         (pr) =>
           pr.state === "OPEN" &&
           pr.summary.repository.nameWithOwner.toLowerCase() === repo.toLowerCase(),
       )
-      .map((pr) => {
-        const full = { full_name: pr.summary.repository.nameWithOwner };
-        return {
-          number: pr.summary.number,
-          title: pr.summary.title,
-          base: { ref: pr.baseRef, sha: pr.base, repo: full },
-          head: { ref: pr.headRef, sha: pr.activity.head, repo: full },
-        };
-      });
+      .map(metadata);
   }
 
   /**
@@ -872,7 +863,11 @@ function metadata(pr: FakePullRequest): PullRequest {
     user: structuredClone(pr.summary.author),
     updated_at: pr.summary.updatedAt,
     created_at: pr.summary.createdAt,
-    head: { sha: pr.activity.head, ref: pr.headRef },
+    head: {
+      sha: pr.activity.head,
+      ref: pr.headRef,
+      repo: { full_name: pr.summary.repository.nameWithOwner },
+    },
     base: { sha: pr.base, ref: pr.baseRef },
     ...(pr.changedFiles === undefined ? {} : { changed_files: pr.changedFiles }),
   };

@@ -1,11 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  prStack,
-  stackPosition,
-  type StackPullRequest,
-} from "../../../src/server/pullRequests/prStack";
-import { FakeGitHub } from "../../fakes/FakeGitHub";
-import { Storage } from "../../../src/server/database/storage";
+import { stackPosition, type StackPullRequest } from "../../../src/server/pullRequests/prStack";
 
 describe("prStack", () => {
   test("numbers the middle of a stack from the bottom regardless of API ordering", () => {
@@ -132,26 +126,6 @@ describe("prStack", () => {
 
     // Then neither branch is chosen as part of the base's stack
     expect(result).toBeNull();
-  });
-
-  test("a stack comes from the repository's open PRs on GitHub", async () => {
-    // Given two open PRs where the second targets the first's branch
-    const github = new FakeGitHub();
-    github.open("example/project/10", { baseRef: "main", headRef: "first" });
-    github.open("example/project/20", { baseRef: "first", headRef: "second" });
-    // And a closed PR that targeted the second's branch
-    github.open("example/project/30", { baseRef: "second", headRef: "third", state: "CLOSED" });
-    // When the bottom PR's stack is loaded
-    const result = await prStack(new Storage(":memory:").db, github, "example/project", 10);
-    // Then it holds both open PRs
-    expect(result).toEqual({
-      position: 1,
-      total: 2,
-      pulls: [
-        { number: 10, title: "PR 10" },
-        { number: 20, title: "PR 20" },
-      ],
-    });
   });
 });
 

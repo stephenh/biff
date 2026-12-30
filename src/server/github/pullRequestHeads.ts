@@ -45,9 +45,7 @@ export function withHeadObservations(
     async openPullRequests(repo) {
       const started = performance.now();
       const prs = await client.openPullRequests(repo);
-      // Some stack entries have branch names but no SHA to compare.
-      for (const pr of prs)
-        if (pr.head.sha) onHeadObserved(prAlias(repo, pr.number), pr.head.sha, started);
+      for (const pr of prs) onHeadObserved(prAlias(repo, pr.number), pr.head.sha, started);
       return prs;
     },
     searchPullRequests: (tab) => readBatch(() => client.searchPullRequests(tab)),

@@ -12,7 +12,6 @@ import type { Conversation, GitHubComment } from "../../shared/discussions/githu
 import type { PendingComment, ReviewSubmission } from "../../shared/discussions/pendingReview";
 import type { RunCommand } from "../daemon/commands";
 import { hideWhitespace } from "../../shared/diffs/hideWhitespace";
-import type { StackPullRequest } from "../pullRequests/prStack";
 import type { InboxTab, PullRequestRead, TrackedPullRequest } from "../../shared/inbox/inbox";
 import { parsePatchFiles } from "@pierre/diffs";
 import { prAlias } from "../../shared/reviewAlias";
@@ -42,6 +41,7 @@ interface DashboardPR extends PullRequestSummary, StatusPR {
   baseRefOid?: string;
   body?: string;
   headRefName?: string;
+  headRepository?: { nameWithOwner: string } | null;
   baseRefName?: string;
   changedFiles?: number;
 }
@@ -78,7 +78,7 @@ const requestTimelineFields = `timelineItems(last: 50, itemTypes: [REVIEW_REQUES
   nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer { ... on User { login } } } }
 }`;
 const pullRequestFields = `number title url repository { nameWithOwner } author { login } isDraft updatedAt createdAt
-  baseRefOid body headRefName baseRefName changedFiles ${statusFields}`;
+  baseRefOid body headRefName headRepository { nameWithOwner } baseRefName changedFiles ${statusFields}`;
 
 /**
  * Everything Biff reads from and writes to GitHub. It returns what GitHub said; callers save it.
@@ -99,7 +99,7 @@ export interface GitHubClient {
   /** Start both requests together. Separate promises let callers use either result if the other fails. */
   overviewAndStatus(repo: string, number: number): OverviewAndStatus;
   failedChecks(repo: string, number: number): Promise<FailedCheck[]>;
-  openPullRequests(repo: string): Promise<StackPullRequest[]>;
+  openPullRequests(repo: string): Promise<PullRequest[]>;
   // Conversation
   conversation(repo: string, number: number): Promise<Conversation>;
   inlineComments(repo: string, number: number): Promise<GitHubComment[]>;
@@ -500,9 +500,28 @@ export class GhClient implements GitHubClient {
     );
   }
 
-  /** Every open PR in a repository, with the branches and SHAs that place it in a stack. */
-  async openPullRequests(repo: string): Promise<StackPullRequest[]> {
-    return this.gh.pages<StackPullRequest>(`${repoEndpoint(repo)}/pulls?state=open`);
+  /** Every open PR in a repository, whether or not it concerns the viewer. */
+  async openPullRequests(repo: string): Promise<PullRequest[]> {
+    const pulls = await this.gh.pages<PullRequest>(`${repoEndpoint(repo)}/pulls?state=open`);
+    // GitHub repeats the full repository in each PR, under `head.repo` and `base.repo`. Biff saves
+    // every one of these PRs, so keep only the fields in its overview.
+    return pulls.map((pr) => ({
+      number: pr.number,
+      title: pr.title,
+      body: pr.body,
+      html_url: pr.html_url,
+      state: pr.state,
+      draft: pr.draft,
+      user: { login: pr.user.login },
+      updated_at: pr.updated_at,
+      created_at: pr.created_at,
+      head: {
+        sha: pr.head.sha,
+        ref: pr.head.ref,
+        repo: pr.head.repo ? { full_name: pr.head.repo.full_name } : null,
+      },
+      base: { sha: pr.base.sha, ref: pr.base.ref },
+    }));
   }
 
   /**
@@ -1273,7 +1292,11 @@ function pullRequestRead(
             user: author,
             updated_at: pr.updatedAt,
             created_at: pr.createdAt,
-            head: { sha: pr.headRefOid, ref: pr.headRefName },
+            head: {
+              sha: pr.headRefOid,
+              ref: pr.headRefName,
+              repo: pr.headRepository ? { full_name: pr.headRepository.nameWithOwner } : null,
+            },
             base: { sha: pr.baseRefOid, ref: pr.baseRefName },
             changed_files: pr.changedFiles,
           },

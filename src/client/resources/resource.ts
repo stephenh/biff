@@ -198,7 +198,7 @@ export function useResource<T>(source: ResourceSource<T> | null, options: Resour
         setState((current) => {
           if (controller.signal.aborted || active.current !== identity) return current;
           let shown = current.data;
-          // No data means the server has saved nothing yet, so keep what is shown.
+          // No data means the server has nothing to show yet, so keep what is shown; see `CachedRead`.
           if (data !== undefined && !overlapped) {
             if (reconcile.current) shown = reconcile.current(current.data, data);
             else if (started === updates.current) shown = data;
