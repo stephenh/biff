@@ -328,7 +328,7 @@ export const testRouter = t.router({
             viewerCanUnresolve: true,
             comments: { nodes: [{ databaseId: id }] },
           });
-        // GitHub moves the PR's `updatedAt`, which tells the inbox to read the conversation again.
+        // GitHub moves the PR's `updatedAt`, which tells Biff's next sync to read the conversation again.
         github.pr(input.alias).summary.updatedAt = comment.created_at!;
         return comment;
       }),
@@ -338,12 +338,27 @@ export const testRouter = t.router({
       .input((input: unknown) => input as { alias: string; id: number; body: string })
       .mutation((options): void => {
         const input = options.input;
-        const conversation = conversationOf(options.ctx.server.github.pr(input.alias));
+        const github = options.ctx.server.github;
+        const pr = github.pr(input.alias);
+        const conversation = conversationOf(pr);
         const comment = [...conversation.comments, ...conversation.inline].find(
           (entry) => entry.id === input.id,
         );
         if (!comment) throw new Error(`Comment not found: ${input.id}`);
         comment.body = input.body;
+        const editedAt = new Date(github.now()).toISOString();
+        const root = comment.in_reply_to_id ?? comment.id;
+        const nodes = pr.threads.find((thread) => thread.comments.nodes[0]?.databaseId === root)
+          ?.comments.nodes;
+        if (!nodes) {
+          pr.summary.updatedAt = editedAt;
+          return;
+        }
+        // Editing a line comment doesn't move the PR's `updatedAt` on GitHub, so leave it. The
+        // fake adds a thread's replies to `nodes` only when someone edits them.
+        const node = nodes.find((entry) => entry.databaseId === comment.id);
+        if (node) node.lastEditedAt = editedAt;
+        else nodes.push({ databaseId: comment.id, lastEditedAt: editedAt });
       }),
   }),
 

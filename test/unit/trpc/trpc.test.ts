@@ -25,7 +25,7 @@ describe("trpc", () => {
   test("pr.stack answers through the tRPC endpoint", async () => {
     // Given PR 12 stacked on PR 11, both saved
     services.prReads.stack("example/project", 12, true);
-    await services.prReads.drain();
+    await services.prSync.drain();
     // When the browser asks for PR 12's stack
     const response = await api(
       new Request(

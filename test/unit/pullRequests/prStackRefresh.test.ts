@@ -41,21 +41,21 @@ describe("prStackRefresh", () => {
   test("refreshing a PR also refreshes its stack", async () => {
     // Given Biff has saved none of the stack's PRs
     // When Biff refreshes the top PR, as its page does
-    await services.prReads.refresh(repo, 20);
-    await services.prReads.drain();
+    await services.prSync.refresh(repo, 20);
+    await services.prSync.drain();
     // Then the stack holds both PRs, base first
     expect(stackNumbers(20)).toEqual([10, 20]);
   });
 
   test("a second PR refresh within two minutes doesn't list the repository again", async () => {
     // Given Biff just refreshed one PR and its stack
-    await services.prReads.refresh(repo, 20);
-    await services.prReads.drain();
+    await services.prSync.refresh(repo, 20);
+    await services.prSync.drain();
     // And someone then stacks a third PR on it
     github.open("example/project/30", { baseRef: "second", headRef: "third" });
     // When Biff refreshes the other PR in the stack
-    await services.prReads.refresh(repo, 10);
-    await services.prReads.drain();
+    await services.prSync.refresh(repo, 10);
+    await services.prSync.drain();
     // Then the stack is still the one from the first list
     expect(stackNumbers(20)).toEqual([10, 20]);
   });
@@ -98,7 +98,7 @@ describe("prStackRefresh", () => {
   test("a running refresh doesn't report a PR as unstacked", async () => {
     // Given Biff saved only the top PR, so its parent is unknown
     const list = github.hold("openPullRequests");
-    await services.prReads.refresh(repo, 20);
+    await services.prSync.refresh(repo, 20);
     // When Biff reads its stack while GitHub is still answering
     const result = services.prReads.stack(repo, 20);
     list.release();
@@ -144,7 +144,7 @@ describe("prStackRefresh", () => {
   /** Refresh the stack from GitHub, as the reader's Retry does, and wait for the result. */
   async function refresh(number: number): Promise<void> {
     services.prReads.stack(repo, number, true);
-    await services.prReads.drain();
+    await services.prSync.drain();
   }
 
   /** The PR numbers in the saved stack, base first. */

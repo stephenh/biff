@@ -3,7 +3,10 @@ import { createApi } from "../../../src/server/daemon/api";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { Storage } from "../../../src/server/database/storage";
 import { importConversation } from "../../../src/server/pullRequests/conversationImport";
-import { storeSummary } from "../../../src/server/pullRequests/pullRequestStore";
+import {
+  storeSummary,
+  updateConversationRefreshedAt,
+} from "../../../src/server/pullRequests/pullRequestStore";
 import { isCommentResolved } from "../../../src/shared/discussions/commentActivity";
 import type { GitHubComment } from "../../../src/shared/discussions/githubComments";
 import { createCaller } from "../../../src/server/trpc/router";
@@ -38,6 +41,7 @@ describe("prCommentResolutions", () => {
       { comments, inline: [], reviews: [] },
       Date.now(),
     );
+    updateConversationRefreshedAt(storage.db, "example/repo/1", Date.now());
     // GitHub holds the same general comments.
     const github = new FakeGitHub();
     github.login = "me";

@@ -155,7 +155,7 @@ function StackStatus(props: {
 }) {
   const pr = { repo: props.repository, number: props.number };
   // While the stack is open, poll each neighbor's saved status. When that status is missing or at
-  // least two minutes old, the server also refreshes the neighbor from GitHub. The refresh imports
+  // least a minute old, the server also refreshes the neighbor from GitHub. The refresh imports
   // new replies, so the next `pr.stack` poll counts them. Until Biff saves a status, the row shows
   // no indicators.
   const status = useResource<PullRequestStatus>(

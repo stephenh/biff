@@ -732,7 +732,7 @@ export class GhClient implements GitHubClient {
       repository(owner: $owner, name: $name) {
         pullRequest(number: $number) {
           reviewThreads(first: 100, after: $endCursor) {
-            nodes { id isResolved viewerCanResolve viewerCanUnresolve comments(first: 1) { nodes { databaseId } } }
+            nodes { id isResolved viewerCanResolve viewerCanUnresolve comments(first: 100) { nodes { databaseId lastEditedAt } } }
             pageInfo { hasNextPage endCursor }
           }
         }
@@ -1080,13 +1080,17 @@ interface RequestTimeline {
   nodes: ({ createdAt: string; requestedReviewer?: { login?: string } | null } | null)[];
 }
 
-/** A GitHub review thread: its node ID, resolution, the viewer's permissions and its root comment. */
+/**
+ * A GitHub review thread: its node ID, resolution, the viewer's permissions and its first 100 comments.
+ *
+ * The first comment is the thread's root. `lastEditedAt` is an ISO time, or null for an unedited comment.
+ */
 export interface GitHubThread {
   id: string;
   isResolved: boolean;
   viewerCanResolve: boolean;
   viewerCanUnresolve: boolean;
-  comments: { nodes: { databaseId: number }[] };
+  comments: { nodes: { databaseId: number; lastEditedAt?: string | null }[] };
 }
 
 /**
@@ -1229,7 +1233,7 @@ export function withoutPublicationMarker(body: string): string {
 }
 
 /** A GitHub thread's resolution and what the viewer may change. */
-function threadResolution(thread: GitHubThread): ThreadResolution {
+export function threadResolution(thread: GitHubThread): ThreadResolution {
   return {
     id: thread.id,
     resolved: thread.isResolved,

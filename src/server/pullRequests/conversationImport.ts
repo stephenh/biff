@@ -6,8 +6,10 @@ import {
   matchesSubmittedText,
   publicationMarkerIds,
   stripPublicationMarker,
+  threadResolution,
   withoutPublicationMarker,
   type GitHubClient,
+  type GitHubThread,
 } from "../github/githubClient";
 import type { Storage } from "../database/storage";
 import type { ThreadSync } from "../discussions/threadSync";
@@ -77,9 +79,33 @@ export function importConversation(
     const messagesComplete = updateMissingMessagesDeleted(db, pr, keys, startedAt, at);
     const reviewsComplete = updateMissingReviewsDeleted(db, pr, keys, startedAt, at);
     if (!messagesComplete || !reviewsComplete) skipped = true;
-    updateConversationRefreshedAt(db, pr, Date.now());
     return !skipped;
   })();
+}
+
+/**
+ * Save the resolutions of the PR's saved threads, and the viewer's permission to change them.
+ *
+ * Returns whether any saved thread changed. `startedAt` is when the read of GitHub began.
+ */
+export function importResolutions(
+  db: Database,
+  pr: string,
+  threads: GitHubThread[],
+  startedAt: number,
+): boolean {
+  let changed = false;
+  for (const thread of threads) {
+    const root = thread.comments.nodes[0]?.databaseId;
+    const saved = root && queryGitHubMessageThread(db, pr, "inline_comment", root);
+    // The next conversation import saves a new thread, so skip it here.
+    if (!saved) continue;
+    // Skip a thread that Biff resolved or reopened after the read began, as GitHub's answer may be older.
+    const stamps = queryGitHubMessageStamps(db, pr, "inline_comment", root);
+    if ((stamps?.thread ?? -1) >= startedAt) continue;
+    if (updateGitHubThread(db, saved, threadResolution(thread))) changed = true;
+  }
+  return changed;
 }
 
 /**
@@ -125,48 +151,24 @@ export async function refreshConversation(
   }
   const review = await findOrCreateReview(storage, alias);
   storage.db.transaction(() => {
-    saveConversation(storage.db, alias, conversation, conversation.viewer!, startedAt);
+    // A partial import leaves the saved copy stale, so the next sync reads every page.
+    if (!importConversation(storage.db, alias, conversation, startedAt))
+      updateConversationStale(storage.db, alias);
+    updateConversationViewer(storage.db, alias, conversation.viewer!);
+    updateConversationRefreshedAt(storage.db, alias, Date.now());
     invalidateSinceReview(storage.db, review.id, conversation.viewer!);
   })();
-  await announceConversation(storage, threadSync, repo, number, conversation);
+  // Only line comments can match unsent local messages, or add GitHub threads that need attachments.
+  if (conversation.inline.length) {
+    notifyDiscussion(storage);
+    await threadSync.refresh(repo, number);
+  }
   const attached = await threadSync.attach(
     repo,
     number,
     conversation.inline.map(stripPublicationMarker),
   );
   return { ...conversation, inline: attached };
-}
-
-/** Save a fetched conversation and the viewer it was read as. Call it inside a transaction. */
-export function saveConversation(
-  db: Database,
-  pr: string,
-  conversation: Conversation,
-  viewer: string,
-  startedAt: number,
-): void {
-  // A partial import leaves the inbox's copy stale, so its next refresh reads every page.
-  if (!importConversation(db, pr, conversation, startedAt)) updateConversationStale(db, pr);
-  updateConversationViewer(db, pr, viewer);
-}
-
-/**
- * Tell open discussions about a saved conversation, and attach its GitHub threads.
- *
- * Only inline comments can publish local messages or add threads, so a conversation without
- * them changes nothing here.
- */
-export async function announceConversation(
-  storage: Storage,
-  threadSync: Pick<ThreadSync, "refresh">,
-  repo: string,
-  number: number,
-  conversation: Conversation,
-): Promise<void> {
-  if (!conversation.inline.length) return;
-  // The import may have published local messages and added GitHub threads that need attachments.
-  notifyDiscussion(storage);
-  await threadSync.refresh(repo, number);
 }
 
 /** Import one review from GitHub, unless Biff recorded it after `startedAt`; returns whether it did. */

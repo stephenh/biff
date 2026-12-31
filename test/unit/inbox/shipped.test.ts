@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Inbox } from "../../../src/server/inbox/inbox";
-import { PullRequestReads } from "../../../src/server/pullRequests/pullRequestReads";
+import { PullRequestSync } from "../../../src/server/pullRequests/pullRequestSync";
 import { Storage } from "../../../src/server/database/storage";
 import { followUpHunk } from "../../../src/server/progress/followUps";
 import { inboxMatches, type InboxPR } from "../../../src/shared/inbox/inbox";
@@ -14,6 +14,7 @@ import {
   idleThreadSync,
 } from "../../fakes/FakeGitHub";
 import { reviewIdFor } from "../../support/reviewIds";
+import { openInbox } from "../../support/openInbox";
 
 const day = 86_400_000;
 const flaggedHunk = {
@@ -57,7 +58,7 @@ describe("shipped", () => {
     source = new FakeGitHub();
     source.now = () => now;
     onGitHub = source.add(structuredClone(row), activity);
-    inbox = new Inbox(storage, "me", source, idleThreadSync, () => now);
+    inbox = openInbox(storage, "me", source, () => now);
   });
   afterEach(async () => {
     await inbox.drain();
@@ -175,7 +176,7 @@ describe("shipped", () => {
     onGitHub.state = "MERGED";
     onGitHub.closedAt = new Date(now).toISOString();
     onGitHub.discoverable = false;
-    await new PullRequestReads(storage, "me", source, idleThreadSync, () => now).refresh(
+    await new PullRequestSync(storage, "me", source, idleThreadSync, () => now).refresh(
       "example/repo",
       1,
     );

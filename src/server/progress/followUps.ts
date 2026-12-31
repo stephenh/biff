@@ -122,7 +122,7 @@ export function followUpThread(
 /**
  * Drop PR hunk flags whose hunk is missing from the PR's latest complete diff.
  *
- * The inbox runs this when GitHub reports a new head before a classified comparison
+ * `PullRequestSync` runs this when GitHub reports a new head before a classified comparison
  * records it, such as while the review job owns classification. It deliberately writes
  * no comparison: it leaves `pr_reconciled_head`, `pr_reconciled_base` and unflagged
  * hunks' `pr_head` alone. `recordLatestHunks` compares the next classified diff against
@@ -132,8 +132,8 @@ export function followUpThread(
  * becomes NULL). Its flag clears only when the hunk is also gone from the local review,
  * as in `recordLatestHunks`. Returns false when a newer write superseded `token`.
  *
- * Until the classified comparison lands, `needsFollowUpDiff` stays true, so each inbox
- * cycle reads the diff again. That lasts only while thread sync skips classification.
+ * Until the classified comparison lands, `needsFollowUpDiff` stays true, so each
+ * sync reads the diff again. That lasts only while thread sync skips classification.
  */
 export function clearAbsentPrFollowUps(
   storage: Storage,

@@ -17,14 +17,10 @@ import type { TrackedPullRequest } from "../../../src/shared/inbox/inbox";
 import { createApi } from "../../../src/server/daemon/api";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
-import {
-  FakeGitHub,
-  type FakeActivity,
-  type FakePullRequest,
-  idleThreadSync,
-} from "../../fakes/FakeGitHub";
+import { FakeGitHub, type FakeActivity, type FakePullRequest } from "../../fakes/FakeGitHub";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { parsePatch } from "../../../src/client/viewer/patches";
+import { openInbox as openInboxOver } from "../../support/openInbox";
 
 const day = 86_400_000;
 const followUpPatch =
@@ -50,7 +46,7 @@ describe("Inbox", () => {
 
   /** Open the inbox with the current database and test clock. */
   function openInbox(github = source, viewer = "me"): Inbox {
-    return new Inbox(storage, viewer, github, idleThreadSync, () => now);
+    return openInboxOver(storage, viewer, github, () => now);
   }
 
   /** GitHub reports the PR merged at `closedAt`, and its queue searches no longer find it. */
