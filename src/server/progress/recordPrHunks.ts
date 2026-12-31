@@ -12,6 +12,7 @@ import type { ReconciliationReporter } from "../reviews/reconciliationJobs";
 import { queryNeedsHunkHistory } from "./hunkStore";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { parsePrAlias } from "../../shared/reviewAlias";
+import type { ReviewId } from "../../shared/reviews/reviews";
 
 /**
  * Classify a complete PR diff, then record its hunks as the latest PR hunks.
@@ -34,11 +35,7 @@ export async function recordPrHunks(
   if (review.commit !== "all") return false;
   const reviewId = queryReviewByAlias(storage.db, pr)?.id;
   if (!reviewId) return false;
-  if (
-    !needsPrComparison(storage, reviewId, head, base) &&
-    !queryNeedsHunkHistory(storage.db, reviewId, head, base)
-  )
-    return true;
+  if (!needsPrHunks(storage, reviewId, head, base)) return true;
   const hunks = await classifyPrHunks(sources, pr, review, reporter);
   if (!hunks) return false;
 
@@ -49,14 +46,27 @@ export async function recordPrHunks(
   return recordLatestHunks(storage, reviewId, hunks, head, "pr", token, base, viewer);
 }
 
+/** Whether Biff still has to record the PR's hunks, or their history, for this comparison. */
+export function needsPrHunks(
+  storage: Storage,
+  reviewId: ReviewId,
+  head: string,
+  base: string,
+): boolean {
+  return (
+    needsPrComparison(storage, reviewId, head, base) ||
+    queryNeedsHunkHistory(storage.db, reviewId, head, base)
+  );
+}
+
 /**
  * Mark each hunk in a PR diff as reviewable, or not when it is import-only or in an auto-reviewed file.
  *
  * Writes nothing. Downloads full sources only for files whose changed lines might belong to a multiline
  * import. Returns undefined for a diff GitHub truncated, because recording it would mark the
- * missing hunks as gone. `recordPrHunks` passes only the full diff, never a single commit's.
+ * missing hunks as gone. Pass only the full diff, never a single commit's.
  */
-async function classifyPrHunks(
+export async function classifyPrHunks(
   sources: Pick<FileSources, "contents">,
   pr: string,
   review: Pick<PullRequestDiff, "pr" | "patch">,

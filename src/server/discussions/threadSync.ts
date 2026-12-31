@@ -1,6 +1,6 @@
 import { savePendingReview, readPendingReview } from "./pendingReviews";
 import { notifyDiscussion, updateDiscussion, readDiscussion } from "./discussionThreads";
-import { needsPrComparison } from "../progress/logicalHunks";
+import { needsPrComparison, recordLatestHunks } from "../progress/logicalHunks";
 import { beginHunkGeneration } from "../progress/hunkGenerations";
 import { queryHasHunks } from "../progress/hunkStore";
 import { queryFollowsReview } from "../inbox/inboxStore";
@@ -20,12 +20,12 @@ import type {
   PendingReview,
   ReviewSubmission,
 } from "../../shared/discussions/pendingReview";
-import type { PullRequestDiff } from "../../shared/pullRequests/pullRequests";
+import type { PullRequest, PullRequestDiff } from "../../shared/pullRequests/pullRequests";
 import type { ReviewLine, ReviewThread } from "../../shared/discussions/discussion";
 import type { GitHubClient } from "../github/githubClient";
 import type { FileSources } from "../pullRequests/fileSources";
 import type { Storage } from "../database/storage";
-import { recordPrHunks } from "../progress/recordPrHunks";
+import { classifyPrHunks, needsPrHunks } from "../progress/recordPrHunks";
 import { reviewReconciliation } from "../reviews/reconciliationJobs";
 import { prAlias } from "../../shared/reviewAlias";
 import { errorMessage } from "../../shared/errors";
@@ -104,12 +104,21 @@ export class ThreadSync {
     return readPendingReview(this.storage, (await findOrCreateReview(this.storage, alias)).id);
   }
 
-  /** Queue polling and open-PR work per PR; a later head always gets a fresh pass after earlier work. */
+  /**
+   * Move the PR's threads to its current comparison; see `sync`.
+   *
+   * Calls for one PR run one at a time. I.e. if the author pushes during one call, the next call still syncs
+   * the new head.
+   *
+   * Pass `known` when the caller just read the PR. Then `sync` makes no request for an unchanged comparison,
+   * and one fewer for a new one. An outdated `known` is safe, because `sync` reads the PR again before it
+   * saves anything. Without `known` or `review`, `sync` reads the PR first.
+   */
   refresh(
     repo: string,
     number: number,
     review?: PullRequestDiff,
-    known?: { head: string; base: string },
+    known?: PullRequest,
   ): Promise<void> {
     const alias = prAlias(repo, number);
     const previous = this.running.get(alias) ?? Promise.resolve();
@@ -263,21 +272,20 @@ export class ThreadSync {
    * It returns early when the head and base match the attachments' and the hunks are recorded. It
    * also records the comparison's hunks, unless the review's reconciliation job is doing that.
    * Each thread follows its hunk by content, not by line. A duplicated edit still needs its
-   * selected text and coordinates to match. Before saving, it reads the head again, and starts
-   * over, up to twice, when the PR moved meanwhile.
+   * selected text and coordinates to match. If the author keeps pushing during the sync, it starts over up
+   * to twice, then throws.
    */
   private async sync(
     repo: string,
     number: number,
     supplied?: PullRequestDiff,
     attempt = 0,
-    known?: { head: string; base: string },
+    known?: PullRequest,
   ): Promise<void> {
     const alias = prAlias(repo, number);
-    let discussion = await readDiscussion(this.storage, alias);
-    // The foreground review job owns classification. Attachments can be prepared
-    // independently, without waiting for every file's import source.
-    const managed = reviewReconciliation(this.storage, alias)?.state === "running";
+    const discussion = await readDiscussion(this.storage, alias);
+    // Without threads or hunks, there is usually nothing to update. But when Biff follows the reader's
+    // completed review, record this comparison anyway: Biff flags new changes only against an earlier one.
     // A PR without a review yet has no logical hunks and no recorded comparison.
     const review = discussion.identity;
     if (
@@ -288,44 +296,29 @@ export class ThreadSync {
     )
       return;
     const previous = review ? queryAttachmentHead(this.storage.db, review.id) : undefined;
-    // The queue already fetched both SHAs in its batched GraphQL query. Unchanged
-    // comparisons need neither another metadata request nor another diff download.
-    if (
-      known &&
-      review &&
-      previous?.head === known.head &&
-      previous.base === known.base &&
-      attachmentsReady(discussion.threads, known.head, known.base) &&
-      !needsPrComparison(this.storage, review.id, known.head, known.base)
-    )
-      return;
-    const pr = supplied?.pr ?? (await this.github.pullRequest(repo, number));
+    // Use the caller's copy of the PR when there is one. If Biff already saved that comparison, this returns
+    // without a GitHub request.
+    const pr = supplied?.pr ?? known ?? (await this.github.pullRequest(repo, number));
     if (
       review &&
       previous?.head === pr.head.sha &&
       previous.base === pr.base.sha &&
       attachmentsReady(discussion.threads, pr.head.sha, pr.base.sha) &&
-      (managed || !needsPrComparison(this.storage, review.id, pr.head.sha, pr.base.sha))
+      (this.jobClassifies(alias) ||
+        !needsPrComparison(this.storage, review.id, pr.head.sha, pr.base.sha))
     )
       return;
-    await recordPullRequest(this.storage, alias, [pr.head.sha], pr.state === "closed", pr.head.sha);
-    // recordPullRequest created the review if it was missing, so this read has an identity.
-    discussion = await readDiscussion(this.storage, alias);
-    const reconciliation = managed
-      ? undefined
-      : beginHunkGeneration(this.storage, discussion.identity!.id, "pr");
     const comparison = await this.comparison(repo, pr.base.sha, pr.head.sha, supplied?.patch);
     const current = comparison.hunks;
-    if (reconciliation)
-      await recordPrHunks(
-        this.storage,
-        this.github,
-        this.sources,
-        alias,
-        this.viewer,
-        { pr, patch: comparison.patch, commit: supplied?.commit ?? "all" },
-        reconciliation,
-      );
+
+    // Do all the slow reads before the check below. Classifying can download many files' sources, and an old
+    // thread can need the diff it was written on.
+    const needsHunks =
+      !this.jobClassifies(alias) &&
+      (!review || needsPrHunks(this.storage, review.id, pr.head.sha, pr.base.sha));
+    const latestHunks = needsHunks
+      ? await classifyPrHunks(this.sources, alias, { pr, patch: comparison.patch })
+      : undefined;
     const changes: {
       id: string;
       original: string;
@@ -358,13 +351,39 @@ export class ThreadSync {
         attachment: threadAttachment(current, thread.anchor, hunk, pr.head.sha, pr.base.sha),
       });
     }
+
+    // The author may have pushed since the caller read `pr`, or during the reads above. I.e. the inbox reads
+    // many PRs at once, then syncs three at a time, so the last PR waits for its sync.
+    //
+    // Check before the first save. `recordPullRequest` orders the PR's heads by when Biff first records them,
+    // so recording an outdated head now would make it look newer than the current one.
     const latest = await this.github.pullRequest(repo, number);
     if (latest.head.sha !== pr.head.sha || latest.base.sha !== pr.base.sha) {
-      if (attempt < 2) return this.sync(repo, number, undefined, attempt + 1);
+      if (attempt < 2) return this.sync(repo, number, undefined, attempt + 1, latest);
       throw new Error(
         "The PR kept changing during attachment sync. Your comments are saved; refresh to retry.",
       );
     }
+    const identity = await recordPullRequest(
+      this.storage,
+      alias,
+      [pr.head.sha],
+      latest.state === "closed",
+      pr.head.sha,
+    );
+    // A job that started during the reads above records the hunks itself.
+    if (latestHunks && !this.jobClassifies(alias))
+      await recordLatestHunks(
+        this.storage,
+        identity.id,
+        latestHunks,
+        pr.head.sha,
+        "pr",
+        // `latest` just confirmed that this diff is current, so it's safe to take the generation only now.
+        beginHunkGeneration(this.storage, identity.id, "pr"),
+        pr.base.sha,
+        this.viewer,
+      );
     await updateDiscussion(this.storage, alias, (value) => {
       for (const change of changes) {
         const thread = value.threads.find((entry) => entry.id === change.id);
@@ -384,6 +403,16 @@ export class ThreadSync {
     // has no earlier head or base to compare.
     if (previous && (previous.head !== pr.head.sha || previous.base !== pr.base.sha))
       notifyDiscussion(this.storage);
+  }
+
+  /**
+   * Whether a running reconciliation job will classify and record the PR's hunks, so `sync` shouldn't.
+   *
+   * `pr.openDiff` starts the job. The job first moves the threads through `refresh`, then classifies the
+   * hunks.
+   */
+  private jobClassifies(alias: string): boolean {
+    return reviewReconciliation(this.storage, alias)?.state === "running";
   }
 
   /** The hunks between two commits, from the cache when Biff has already read that comparison. */

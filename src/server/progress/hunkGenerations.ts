@@ -16,8 +16,8 @@ export interface HunkGeneration {
 const versionsFor = perStorage(() => new Map<string, number>());
 
 /**
- * Take the next generation before reading a diff. A later read, follow-up flag or merge makes it
- * stale.
+ * Take the next generation before reading a diff, or right after confirming that a downloaded diff is
+ * current. A later read, follow-up flag or merge makes it stale.
  */
 export function beginHunkGeneration(
   storage: Storage,

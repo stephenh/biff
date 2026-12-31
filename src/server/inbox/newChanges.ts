@@ -9,7 +9,6 @@ import {
   queryAttention,
   queryAttentionWithReview,
   updateNewChangesCleared,
-  queryFollowsReview,
   updateChangesReceipt,
   queryWaitingReview,
 } from "./inboxStore";
@@ -50,18 +49,6 @@ export function reviewWaitingStatus(
 ): Pick<InboxPR, "waitingOnAuthor" | "waitingSince"> {
   const row = queryWaitingReview(db, pr);
   return row ? { waitingOnAuthor: true, waitingSince: row.submitted_at ?? undefined } : {};
-}
-
-/**
- * Whether the PR needs a first classified comparison before a push can show as new changes.
- *
- * That's the case when Biff follows a completed review of the reader's, but no comparison has
- * recorded a base yet. The first comparison only records the PR's hunks; it flags nothing.
- */
-export function needsNewChangesBaseline(db: Database, pr: string): boolean {
-  const review = queryReviewByAlias(db, pr);
-  const cursors = review && queryReconciledCursors(db, review.id);
-  return Boolean(cursors && cursors.prBase === null && queryFollowsReview(db, pr));
 }
 
 /**

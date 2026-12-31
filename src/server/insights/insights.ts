@@ -1,5 +1,6 @@
 import type { AgentTurn } from "../agentSessions/agentRuns";
 import type { ReviewLine, ReviewThread } from "../../shared/discussions/discussion";
+import type { PullRequest } from "../../shared/pullRequests/pullRequests";
 import { reviewAlias } from "../../shared/reviewAlias";
 import { askClaude } from "../agentSessions/claudeCode";
 import { runCommand } from "../daemon/commands";
@@ -34,7 +35,7 @@ export async function answerQuestion(
     commitId,
     baseCommitId,
     async (cwd) => {
-      const selection = await currentSelection(turn, services, commitId, baseCommitId);
+      const selection = await currentSelection(turn, services, overview);
       const path = selection?.path ?? anchor.path;
       const oldPath = anchor.oldPath ?? anchor.path;
       signal.throwIfAborted();
@@ -75,15 +76,16 @@ ${JSON.stringify(thread.messages.map((message) => ({ author: message.author, bod
 async function currentSelection(
   turn: AgentTurn,
   services: QuestionServices,
-  head: string,
-  base: string,
+  overview: PullRequest,
 ) {
+  const head = overview.head.sha;
+  const base = overview.base.sha;
   const { thread, pr } = turn;
   const anchor = thread.anchor;
   if (anchor.commitId === head && anchor.baseCommitId === base) return anchor;
   let location = thread.attachment;
   if (location?.commitId !== head || location.baseCommitId !== base) {
-    await services.threadSync.refresh(pr.repo, pr.number, undefined, { head, base });
+    await services.threadSync.refresh(pr.repo, pr.number, undefined, overview);
     const discussion = await readDiscussion(services.storage, reviewAlias(pr));
     location = discussion.threads.find((entry) => entry.id === thread.id)?.attachment;
   }
