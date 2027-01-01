@@ -1,7 +1,8 @@
+import { upsertRepositoryUsersFetchedAt } from "../stores/repositoryStore";
 import type { Storage } from "../database/storage";
 import type { MentionUser } from "../../shared/pullRequests/pullRequests";
 import type { GitHubClient } from "../github/githubClient";
-import { queryPullRequestRow } from "../stores/pullRequestStore";
+import { queryPullRequestRow } from "../stores/prStore";
 import { prAlias } from "../../shared/reviewAlias";
 import {
   queryRepositoryUsers,
@@ -91,9 +92,11 @@ export class RepositoryUsers {
   /** Read every page of the repository's mentionable users, then save the whole list at once. */
   private async fetch(repo: string): Promise<RepositoryUsersSnapshot> {
     const users = await this.github.mentionableUsers(repo);
-    this.storage.db.transaction(() =>
-      storeRepositoryUsers(this.storage.db, repo, users, this.now()),
-    )();
+    const db = this.storage.db;
+    db.transaction(() => {
+      upsertRepositoryUsersFetchedAt(db, repo, this.now());
+      storeRepositoryUsers(db, repo, users);
+    })();
     this.retryAfter.delete(repo);
     return queryRepositoryUsers(this.storage.db, repo)!;
   }

@@ -16,7 +16,7 @@ import {
   queryGitHubMessages,
 } from "../stores/threadStore";
 import { queryAttachmentsByThread } from "../stores/anchorStore";
-import { queryReviewComments, queryReviewEvents } from "../stores/pullRequestStore";
+import { queryReviewComments, queryReviewEvents } from "../stores/prReviewStore";
 import { commentReadKey, relevantComments } from "../../shared/discussions/commentActivity";
 
 /**

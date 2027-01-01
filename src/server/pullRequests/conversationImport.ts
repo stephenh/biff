@@ -36,13 +36,15 @@ import { insertGitHubAnchorIfMissing } from "../stores/anchorStore";
 import {
   queryHasPullRequest,
   updateConversationStale,
+  updateConversationViewer,
+  updateConversationRefreshedAt,
+} from "../stores/prStore";
+import {
   updateMissingReviewsDeleted,
   queryReviewChangedSince,
-  updateConversationViewer,
   upsertReview,
-  storeSummary,
-  updateConversationRefreshedAt,
-} from "../stores/pullRequestStore";
+} from "../stores/prReviewStore";
+import { storeSummary } from "./prs";
 
 /**
  * Import a PR's whole conversation from GitHub: its comments, replies and reviews.

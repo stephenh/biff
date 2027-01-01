@@ -19,7 +19,7 @@ import {
   updateConversationStale,
   queryPullRequestRow,
   queryPullRequestStatus,
-} from "../stores/pullRequestStore";
+} from "../stores/prStore";
 import type { PullRequestSync } from "../pullRequests/pullRequestSync";
 import { viewerReviewStatus } from "../../shared/inbox/pullRequestStatus";
 import {
@@ -30,21 +30,22 @@ import {
   type NewChangesVersion,
 } from "./newChanges";
 import { parsePrAlias } from "../../shared/reviewAlias";
+import { queryInboxQueue } from "../stores/inboxQueueStore";
+import { queryInboxRepository, upsertInboxRepository } from "../stores/inboxPreferenceStore";
+import { queryQueuedPrIds } from "../stores/inboxQueuePrStore";
 import {
-  queryInboxQueue,
-  queryInboxRepository,
-  queryQueuedPrIds,
-  upsertInboxRepository,
   upsertPersonal,
-  updateAutoArchived,
   queryPersonal,
-  queryTrackedPr,
-  queryTrackedPrs,
   type Personal,
-  type TrackedPR,
   insertUserStateIfMissing,
   queryMissedReview,
-} from "../stores/inboxStore";
+} from "../stores/prUserStateStore";
+import {
+  updateAutoArchived,
+  queryTrackedPr,
+  queryTrackedPrs,
+  type InboxTrackedPrRow,
+} from "../stores/inboxTrackedPrStore";
 
 const day = 86_400_000;
 
@@ -303,7 +304,7 @@ export class Inbox {
    * refresh succeeded. So it never archives on stale data. A PR with a follow-up never archives,
    * and a manual restore holds it back for seven days.
    */
-  private archiveEligible(prs: TrackedPR[]) {
+  private archiveEligible(prs: InboxTrackedPrRow[]) {
     this.db.transaction(() => {
       for (const tracked of prs) {
         const id = tracked.id;

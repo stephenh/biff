@@ -9,9 +9,9 @@ import {
 import type { ReviewId } from "../../shared/reviews/reviews";
 import { isCurrentHunkGeneration, type HunkGeneration } from "./hunkGenerations";
 import { identifyPatchUnits, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
-import { updateReviewableChanges } from "../stores/inboxStore";
+import { updateReviewableChanges } from "../stores/prUserStateStore";
 import { invalidateSinceReview } from "./sinceReview";
-import { queryLatestSubmittedReview } from "../stores/pullRequestStore";
+import { queryLatestSubmittedReview } from "../stores/prReviewStore";
 import type { HunkText } from "../../shared/diffs/hunkText";
 import {
   upsertLogicalHunk,

@@ -3,7 +3,7 @@ import { notifyDiscussion, updateDiscussion, readDiscussion } from "./discussion
 import { needsPrComparison, recordLatestHunks } from "../progress/logicalHunks";
 import { beginHunkGeneration } from "../progress/hunkGenerations";
 import { queryHasHunks } from "../stores/hunkStore";
-import { queryFollowsReview } from "../stores/inboxStore";
+import { queryFollowsReview } from "../stores/prUserStateStore";
 import { queryAttachmentHead, upsertAttachmentHead } from "../stores/anchorStore";
 import { queryReviewByAlias } from "../stores/reviewStore";
 import { recordPullRequest, findOrCreateReview } from "../reviews/reviews";

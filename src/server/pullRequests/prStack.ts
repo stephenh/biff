@@ -4,7 +4,7 @@ import { queryPrHunkProgress } from "../stores/hunkStore";
 import { queryReviewByAlias } from "../stores/reviewStore";
 import { prAlias } from "../../shared/reviewAlias";
 import { unreadThreadCount } from "./conversation";
-import { queryOpenPullRequests } from "../stores/pullRequestStore";
+import { queryOpenPullRequests } from "../stores/prStore";
 
 interface Branch {
   ref: string;

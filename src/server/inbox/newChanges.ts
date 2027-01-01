@@ -4,14 +4,14 @@ import type { PullRequestStatus } from "../../shared/pullRequests/pullRequests";
 import type { InboxPR } from "../../shared/inbox/inbox";
 import { queryReviewByAlias, queryReconciledCursors } from "../stores/reviewStore";
 import { invalidateSinceReview } from "../progress/sinceReview";
-import { queryLatestCompletedReview, queryReviewGitHubId } from "../stores/pullRequestStore";
+import { queryLatestCompletedReview, queryReviewGitHubId } from "../stores/prReviewStore";
 import {
   queryAttention,
   queryAttentionWithReview,
   updateNewChangesCleared,
   updateChangesReceipt,
   queryWaitingReview,
-} from "../stores/inboxStore";
+} from "../stores/prUserStateStore";
 
 /** The PR head and new-changes version the reader saw, so a later push isn't marked reviewed. */
 export interface NewChangesVersion {

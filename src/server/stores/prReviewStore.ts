@@ -1,0 +1,217 @@
+import type { Database } from "bun:sqlite";
+import type { PullEvent } from "../../shared/inbox/inbox";
+import type { GitHubComment } from "../../shared/discussions/githubComments";
+
+/** A review GitHub has for the PR, as Biff saved it. */
+export interface PrReviewRow {
+  id: number;
+  github_id: number;
+  commit_sha: string | null;
+  comparison_base_sha: string | null;
+  submitted_at: string | null;
+}
+
+/** Each reviewer's latest decision. A later comment leaves an earlier approval in effect. */
+export function queryLatestDecisions(db: Database, pr: string): { login: string; state: string }[] {
+  return db
+    .query<{ login: string; state: string }, [string]>(`SELECT login,state FROM (
+      SELECT login,state,ROW_NUMBER() OVER (PARTITION BY lower(login) ORDER BY submitted_at DESC,github_id DESC) AS latest
+      FROM pr_reviews WHERE pr_id=? AND state IN ('APPROVED','CHANGES_REQUESTED','DISMISSED') AND remote_deleted_at IS NULL
+    ) WHERE latest=1 ORDER BY login`)
+    .all(pr);
+}
+
+/**
+ * Upsert a review with its stripped `body`.
+ *
+ * `stamp` is Biff's change time, or null to keep the row's stamp.
+ */
+export function upsertReview(
+  db: Database,
+  pr: string,
+  review: GitHubComment,
+  body: string,
+  stamp: number | null,
+): void {
+  db.query(`INSERT INTO pr_reviews (pr_id,github_id,login,state,body,has_body,submitted_at,commit_sha,url,biff_changed_at_ms)
+      VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(pr_id,github_id) DO UPDATE SET login=excluded.login,state=excluded.state,body=excluded.body,
+      has_body=excluded.has_body,submitted_at=excluded.submitted_at,commit_sha=excluded.commit_sha,url=excluded.url,remote_deleted_at=NULL,
+      biff_changed_at_ms=COALESCE(excluded.biff_changed_at_ms,pr_reviews.biff_changed_at_ms)`).run(
+    pr,
+    review.id,
+    review.user.login,
+    review.state ?? null,
+    body,
+    Number(Boolean(body.trim())),
+    review.submitted_at ?? null,
+    review.commit_id ?? null,
+    review.html_url,
+    stamp,
+  );
+}
+
+/** Whether Biff recorded this review at or after `startedAt`. */
+export function queryReviewChangedSince(
+  db: Database,
+  pr: string,
+  githubId: number,
+  startedAt: number,
+): boolean {
+  const row = db
+    .query<{ biff_changed_at_ms: number | null }, [string, number]>(
+      "SELECT biff_changed_at_ms FROM pr_reviews WHERE pr_id=? AND github_id=?",
+    )
+    .get(pr, githubId);
+  return (row?.biff_changed_at_ms ?? -1) >= startedAt;
+}
+
+/** The PR's reviews that have a summary, as GitHub comments. */
+export function queryReviewComments(db: Database, pr: string): GitHubComment[] {
+  return db
+    .query<
+      {
+        github_id: number;
+        body: string | null;
+        login: string;
+        state: string | null;
+        submitted_at: string | null;
+        commit_sha: string | null;
+        url: string | null;
+      },
+      [string]
+    >(
+      "SELECT * FROM pr_reviews WHERE pr_id=? AND remote_deleted_at IS NULL AND body IS NOT NULL ORDER BY github_id",
+    )
+    .all(pr)
+    .map((row) => ({
+      id: row.github_id,
+      body: row.body!,
+      user: { login: row.login },
+      html_url: row.url ?? "",
+      ...(row.state ? { state: row.state } : {}),
+      ...(row.submitted_at ? { submitted_at: row.submitted_at } : {}),
+      ...(row.commit_sha ? { commit_id: row.commit_sha } : {}),
+    }));
+}
+
+/** The PR's submitted reviews as inbox events. */
+export function queryReviewEvents(db: Database, pr: string): PullEvent[] {
+  return db
+    .query<
+      { github_id: number; login: string; submitted_at: string | null; has_body: number | null },
+      [string]
+    >(`SELECT github_id,login,submitted_at,has_body FROM pr_reviews
+      WHERE pr_id=? AND (state IS NULL OR state!='PENDING') AND remote_deleted_at IS NULL ORDER BY github_id`)
+    .all(pr)
+    .map((review) => ({
+      key: `review:${review.github_id}`,
+      actor: review.login,
+      at: review.submitted_at ?? "",
+      kind: "review",
+      ...(review.has_body === null ? {} : { hasBody: Boolean(review.has_body) }),
+    }));
+}
+
+/**
+ * Mark a review deleted when a complete import didn't return it.
+ *
+ * A review Biff changed at or after `startedAt` stays. `keys` holds `review:<GitHub ID>` for each
+ * returned review. Returns false when it left a review alone.
+ */
+export function updateMissingReviewsDeleted(
+  db: Database,
+  pr: string,
+  keys: Set<string>,
+  startedAt: number,
+  at: string,
+): boolean {
+  let complete = true;
+  for (const review of db
+    .query<{ id: number; github_id: number; biff_changed_at_ms: number | null }, [string]>(
+      "SELECT id,github_id,biff_changed_at_ms FROM pr_reviews WHERE pr_id=? AND remote_deleted_at IS NULL",
+    )
+    .all(pr)) {
+    if (keys.has(`review:${review.github_id}`)) continue;
+    if ((review.biff_changed_at_ms ?? -1) >= startedAt) complete = false;
+    else db.query("UPDATE pr_reviews SET remote_deleted_at=? WHERE id=?").run(at, review.id);
+  }
+  return complete;
+}
+
+/**
+ * The reader's latest submitted review on a PR, such as `owner/name/12`.
+ *
+ * GitHub also creates an empty COMMENTED review for each standalone inline comment. A COMMENTED
+ * review counts only when it has a summary or Biff submitted it.
+ */
+export function queryLatestSubmittedReview(
+  db: Database,
+  pr: string,
+  viewer: string,
+): PrReviewRow | null {
+  return db
+    .query<
+      PrReviewRow,
+      [string, string]
+    >(`SELECT id,github_id,commit_sha,comparison_base_sha,submitted_at FROM pr_reviews
+    WHERE pr_id=? AND login=? COLLATE NOCASE AND remote_deleted_at IS NULL
+      AND state IN ('APPROVED','CHANGES_REQUESTED','COMMENTED','DISMISSED')
+      AND (state!='COMMENTED' OR has_body=1 OR comparison_base_sha IS NOT NULL)
+    ORDER BY submitted_at DESC,github_id DESC LIMIT 1`)
+    .get(pr, viewer);
+}
+
+/** One of the PR's reviews by its GitHub ID. */
+export function queryReviewByGitHubId(
+  db: Database,
+  pr: string,
+  githubId: number,
+): PrReviewRow | undefined {
+  return (
+    db
+      .query<PrReviewRow, [string, number]>(
+        "SELECT * FROM pr_reviews WHERE pr_id=? AND github_id=?",
+      )
+      .get(pr, githubId) ?? undefined
+  );
+}
+
+/** Record the base of the comparison a review was submitted against. */
+export function updateReviewBase(db: Database, id: number, base: string): void {
+  db.query("UPDATE pr_reviews SET comparison_base_sha=? WHERE id=?").run(base, id);
+}
+
+/**
+ * The reader's latest completed review, or undefined.
+ *
+ * GitHub also creates empty COMMENTED reviews for standalone inline comments. A comment-only review
+ * counts as completed only when it has a summary, when Biff submitted it (`submittedReview`), or
+ * when attention already follows it (`followedReview`).
+ */
+export function queryLatestCompletedReview(
+  db: Database,
+  pr: string,
+  viewer: string,
+  submittedReview: number | null,
+  followedReview: number | null,
+): { id: number; github_id: number; commit_sha: string | null; state: string } | undefined {
+  return (
+    db
+      .query<
+        { id: number; github_id: number; commit_sha: string | null; state: string },
+        [string, string, number | null, number | null]
+      >(`SELECT id,github_id,commit_sha,state FROM pr_reviews
+    WHERE pr_id=? AND login=? COLLATE NOCASE AND state IN ('APPROVED','CHANGES_REQUESTED','COMMENTED','DISMISSED') AND remote_deleted_at IS NULL
+      AND (state!='COMMENTED' OR has_body=1 OR github_id=? OR id=?)
+    ORDER BY github_id DESC LIMIT 1`)
+      .get(pr, viewer, submittedReview, followedReview) ?? undefined
+  );
+}
+
+/** The GitHub ID of a saved review. */
+export function queryReviewGitHubId(db: Database, id: number): number | undefined {
+  return (
+    db.query<{ github_id: number }, [number]>("SELECT github_id FROM pr_reviews WHERE id=?").get(id)
+      ?.github_id ?? undefined
+  );
+}

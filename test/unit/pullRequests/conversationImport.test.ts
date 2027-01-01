@@ -2,11 +2,8 @@ import { reviewIdFor } from "../../support/reviewIds";
 import { markCommentsRead } from "../../../src/server/discussions/commentReads";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
-import {
-  queryPullRequestStatus,
-  updateStatus,
-  storeSummary,
-} from "../../../src/server/stores/pullRequestStore";
+import { queryPullRequestStatus, updateStatus } from "../../../src/server/stores/prStore";
+import { storeSummary } from "../../../src/server/pullRequests/prs";
 import { conversationEvents } from "../../../src/server/pullRequests/conversation";
 import {
   importConversation,

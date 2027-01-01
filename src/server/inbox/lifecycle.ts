@@ -1,17 +1,9 @@
 import type { Storage } from "../database/storage";
 import type { TrackedPullRequest } from "../../shared/inbox/inbox";
 import { prFollowUpCount } from "../progress/followUps";
-import {
-  queryPullRequestRow,
-  queryViewerRequestedAt,
-  updateLifecycle,
-} from "../stores/pullRequestStore";
-import {
-  insertUserStateIfMissing,
-  queryTrackedPr,
-  updateAutoArchived,
-  updateMissedReview,
-} from "../stores/inboxStore";
+import { queryPullRequestRow, queryViewerRequestedAt, updateLifecycle } from "../stores/prStore";
+import { insertUserStateIfMissing, updateMissedReview } from "../stores/prUserStateStore";
+import { queryTrackedPr, updateAutoArchived } from "../stores/inboxTrackedPrStore";
 
 /** What GitHub says about whether a PR is open, closed or merged. Times are ISO strings. */
 export type Lifecycle = Pick<TrackedPullRequest, "state" | "closedAt" | "mergedAt">;

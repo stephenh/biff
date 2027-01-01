@@ -7,7 +7,7 @@ import {
   queryLatestSubmittedReview,
   queryReviewByGitHubId,
   updateReviewBase,
-} from "../stores/pullRequestStore";
+} from "../stores/prReviewStore";
 import {
   updateSinceReviewCleared,
   upsertLogicalHunk,

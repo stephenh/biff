@@ -17,14 +17,12 @@ import type { ThreadSync } from "../discussions/threadSync";
 import type { GitHubClient, GitHubThread } from "../github/githubClient";
 import {
   insertUserStateIfMissing,
-  queryInboxQueue,
   queryPersonal,
-  queryTrackedPrsByCheck,
-  storeQueue,
   updateUnarchived,
-  upsertQueueError,
-  upsertTrackedPr,
-} from "../stores/inboxStore";
+} from "../stores/prUserStateStore";
+import { queryInboxQueue, upsertInboxQueue, upsertQueueError } from "../stores/inboxQueueStore";
+import { queryTrackedPrsByCheck, upsertTrackedPr } from "../stores/inboxTrackedPrStore";
+import { storeQueuePrs } from "../stores/inboxQueuePrStore";
 import { saveLifecycle, type Lifecycle } from "../inbox/lifecycle";
 import { followLatestReview } from "../inbox/newChanges";
 import { clearAbsentPrFollowUps, reconcileFollowUpThreads } from "../progress/followUps";
@@ -38,15 +36,14 @@ import {
   queryOpenPullRequests,
   queryPullRequestRow,
   queryViewerRequestedAt,
-  storeOverview,
-  storeSummary,
   updateConversationImport,
   updateConversationRefreshedAt,
   updateConversationStale,
   updateRefreshError,
   updateRefreshSuccess,
   updateStatus,
-} from "../stores/pullRequestStore";
+} from "../stores/prStore";
+import { storeOverview, storeSummary } from "./prs";
 
 /** How old a PR's saved data may get while the PR is on screen. */
 const pageInterval = 60_000;
@@ -514,7 +511,8 @@ export class PullRequestSync {
     db.transaction(() => {
       for (const read of found) this.saveInboxRead({ ...read, state: "OPEN", tab });
       for (const read of known) this.saveInboxRead({ ...read, tab });
-      storeQueue(db, tab, this.now(), foundIds);
+      const queueId = upsertInboxQueue(db, tab, this.now());
+      storeQueuePrs(db, queueId, foundIds);
     })();
 
     // Sync at most three PRs at once, because each one can start several `gh` processes. `syncDetails` saves

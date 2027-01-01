@@ -2,7 +2,7 @@ import { updateHunkApprovals } from "../../../src/server/progress/logicalHunks";
 import { reviewIdFor } from "../../support/reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
-import { storeSummary } from "../../../src/server/stores/pullRequestStore";
+import { storeSummary } from "../../../src/server/pullRequests/prs";
 import { saveReviewReceipt } from "../../../src/server/pullRequests/conversationImport";
 import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
 import { recordPullRequest } from "../../../src/server/reviews/reviews";
@@ -12,7 +12,7 @@ import {
   readSinceReview,
   recordSinceReview,
 } from "../../../src/server/progress/sinceReview";
-import { insertUserStateIfMissing } from "../../../src/server/stores/inboxStore";
+import { insertUserStateIfMissing } from "../../../src/server/stores/prUserStateStore";
 import { createApi } from "../../../src/server/daemon/api";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import type { PullRequestDiff } from "../../../src/shared/pullRequests/pullRequests";

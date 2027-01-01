@@ -30,15 +30,15 @@ const owners: Record<string, string> = {
   logical_hunks: "src/server/stores/hunkStore.ts",
   logical_hunk_observations: "src/server/stores/hunkStore.ts",
   review_active_time: "src/server/stores/activeTimeStore.ts",
-  prs: "src/server/stores/pullRequestStore.ts",
-  pr_reviews: "src/server/stores/pullRequestStore.ts",
-  repositories: "src/server/stores/repositoryUserStore.ts",
+  prs: "src/server/stores/prStore.ts",
+  pr_reviews: "src/server/stores/prReviewStore.ts",
+  repositories: "src/server/stores/repositoryStore.ts",
   repository_users: "src/server/stores/repositoryUserStore.ts",
-  inbox_queues: "src/server/stores/inboxStore.ts",
-  inbox_queue_prs: "src/server/stores/inboxStore.ts",
-  inbox_tracked_prs: "src/server/stores/inboxStore.ts",
-  inbox_preferences: "src/server/stores/inboxStore.ts",
-  pr_user_state: "src/server/stores/inboxStore.ts",
+  inbox_queues: "src/server/stores/inboxQueueStore.ts",
+  inbox_queue_prs: "src/server/stores/inboxQueuePrStore.ts",
+  inbox_tracked_prs: "src/server/stores/inboxTrackedPrStore.ts",
+  inbox_preferences: "src/server/stores/inboxPreferenceStore.ts",
+  pr_user_state: "src/server/stores/prUserStateStore.ts",
   agent_sessions: "src/server/stores/agentSessionStore.ts",
   agent_runs: "src/server/stores/agentRunStore.ts",
   symbol_indexes: "src/server/stores/symbolIndexStore.ts",
@@ -120,7 +120,7 @@ interface ImportSite {
  * English words such as "from" and "update". Only known table names count, which skips CTE names,
  * subqueries and the tables that migrations drop. Files in `src/server/database/` are exempt.
  * I.e. `UPDATE prs SET ...` in `inbox/inbox.ts` gives `{ file: "src/server/inbox/inbox.ts",
- * table: "prs", kind: "write" }`, because `stores/pullRequestStore.ts` owns `prs`.
+ * table: "prs", kind: "write" }`, because `stores/prStore.ts` owns `prs`.
  */
 function sqlSites(): SqlSite[] {
   const ownerFiles = new Set(Object.values(owners));
@@ -205,7 +205,7 @@ function importSites(): ImportSite[] {
 /**
  * What the GitHub client may not import: it reads and writes GitHub, and its callers save the results.
  *
- * I.e. `src/server/stores/pullRequestStore` and `src/server/database/storage` match.
+ * I.e. `src/server/stores/prStore` and `src/server/database/storage` match.
  */
 const githubForbidden =
   /^src\/server\/(database\/storage|.+Store|pullRequests\/conversationImport|discussions\/threadSync)$/;

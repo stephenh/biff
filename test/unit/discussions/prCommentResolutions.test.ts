@@ -3,10 +3,8 @@ import { createApi } from "../../../src/server/daemon/api";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { Storage } from "../../../src/server/database/storage";
 import { importConversation } from "../../../src/server/pullRequests/conversationImport";
-import {
-  storeSummary,
-  updateConversationRefreshedAt,
-} from "../../../src/server/stores/pullRequestStore";
+import { storeSummary } from "../../../src/server/pullRequests/prs";
+import { updateConversationRefreshedAt } from "../../../src/server/stores/prStore";
 import { isCommentResolved } from "../../../src/shared/discussions/commentActivity";
 import type { GitHubComment } from "../../../src/shared/discussions/githubComments";
 import { createCaller } from "../../../src/server/trpc/router";

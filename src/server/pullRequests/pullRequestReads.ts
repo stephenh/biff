@@ -8,7 +8,7 @@ import type {
 import type { Conversation } from "../../shared/discussions/githubComments";
 import type { Storage } from "../database/storage";
 import { readConversation } from "./conversation";
-import { queryPullRequestRow, queryPullRequestStatus } from "../stores/pullRequestStore";
+import { queryPullRequestRow, queryPullRequestStatus } from "../stores/prStore";
 import type { PullRequestSync } from "./pullRequestSync";
 import { viewerReviewStatus } from "../../shared/inbox/pullRequestStatus";
 import { newChangesStatus } from "../inbox/newChanges";
