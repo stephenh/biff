@@ -13,6 +13,7 @@ import {
   recordSinceReview,
 } from "../../../src/server/reviews/sinceReview";
 import { insertUserStateIfMissing } from "../../../src/server/stores/prUserStateStore";
+import { querySinceReviewHunks } from "../../../src/server/stores/logicalHunkStore";
 import { createApi } from "../../../src/server/daemon/api";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import type { PullRequestDiff } from "../../../src/shared/prs/prs";
@@ -187,6 +188,35 @@ describe("sinceReview", () => {
       review: undefined,
       hunks: [],
     });
+  });
+
+  test("Biff clears stale labels on a push when GitHub omits the reviewed commit", async () => {
+    // Given Biff recorded the comparison base and labeled the original hunks
+    submit();
+    // And GitHub now returns that review without its commit
+    saveReviewReceipt(storage.db, scope, {
+      id: 1,
+      user: { login: "me" },
+      state: "APPROVED",
+      body: "Reviewed",
+      html_url: current.pr.html_url,
+      submitted_at: "2026-11-04T12:00:01Z",
+    });
+    // When Biff reconciles a push
+    await reconcile(secondHead, "replacement");
+    // Then Biff leaves both the original and replacement hunks unlabeled
+    expect(querySinceReviewHunks(storage.db, reviewIdFor(storage, scope))).toEqual([]);
+  });
+
+  test("reading an unlabeled comparison leaves the database unchanged", () => {
+    // Given the reader has yet to submit a review
+    const reviewId = reviewIdFor(storage, scope);
+    const changes = storage.db.query("SELECT total_changes()");
+    const before = changes.get();
+    // When the reader opens the comparison
+    readSinceReview(storage.db, reviewId, "me");
+    // Then Biff skips writes to already unlabeled hunks
+    expect(changes.get()).toEqual(before);
   });
 
   test("an implicit review from a standalone comment does not advance history", () => {

@@ -405,6 +405,7 @@ describe("newChanges", () => {
       html_url: "https://github.com/example/repo/pull/1",
       state: "COMMENTED",
       commit_id: nextHead,
+      submitted_at: "2026-11-06T11:00:00Z",
     });
 
     // When the discussion refresh discovers that implicit review
@@ -426,6 +427,7 @@ describe("newChanges", () => {
       html_url: "https://github.com/example/repo/pull/1",
       state: "COMMENTED",
       commit_id: nextHead,
+      submitted_at: "2026-11-06T11:00:00Z",
     };
     reviews.push(review);
 
@@ -534,10 +536,104 @@ describe("newChanges", () => {
     expect(inboxMatches(item, "todo")).toEqual(false);
   });
 
-  test("a later approval ends Waiting", async () => {
+  /** My approval before I requested changes at 10:00. */
+  function earlierApproval(): GitHubComment {
+    return {
+      id: 102,
+      user: { login: "me" },
+      body: "",
+      state: "APPROVED",
+      commit_id: firstHead,
+      html_url: current.pr.html_url,
+      submitted_at: "2026-11-06T09:00:00Z",
+    };
+  }
+
+  test("Waiting follows a later change request even when its GitHub ID is lower", async () => {
+    // Given Biff already follows my approval
+    const approval = earlierApproval();
+    reviews.push(approval);
+    await inbox.refresh("requested");
+    // When I submit my earlier draft as a change request after the approval
+    reviews.push({
+      ...approval,
+      id: 101,
+      state: "CHANGES_REQUESTED",
+      submitted_at: "2026-11-06T10:00:00Z",
+    });
+    await inbox.refresh("requested");
+    // Then the PR waits on the author from the time I requested changes
+    expect(inbox.list("requested").prs[0]).toMatchObject({
+      waitingOnAuthor: true,
+      waitingSince: "2026-11-06T10:00:00Z",
+    });
+  });
+
+  test("an older receipt with a higher GitHub ID cannot clear new changes", async () => {
+    // Given I requested changes
+    await publish("CHANGES_REQUESTED");
+    // And a base update changed the comparison at the same head
+    current = {
+      ...comparison(firstHead, "changed"),
+      pr: { ...current.pr, base: { sha: "d".repeat(40), ref: "main" } },
+    };
+    await inbox.refresh("requested");
+    // When Biff receives a delayed approval for that head
+    inbox.recordReview(id, {
+      ...reviews[0],
+      id: 2,
+      state: "APPROVED",
+      submitted_at: "2026-11-06T09:00:00Z",
+    });
+    // Then I still need to review the author's changes
+    expect(newChangesStatus(storage.db, id)).toMatchObject({
+      viewerNewChanges: true,
+      previousReviewState: "CHANGES_REQUESTED",
+    });
+  });
+
+  test.each(["receipt", "import"])(
+    "an undated repeat %s preserves the start of Waiting",
+    async (source) => {
+      // Given I approved the PR at 09:00
+      const approval = earlierApproval();
+      reviews.push(approval);
+      inbox.recordReview(id, approval);
+      // And I requested changes at 10:00
+      const request = {
+        ...approval,
+        id: 103,
+        state: "CHANGES_REQUESTED",
+        submitted_at: "2026-11-06T10:00:00Z",
+      };
+      inbox.recordReview(id, request);
+      setSystemTime(new Date(Date.now() + 1));
+      // When GitHub returns the same change request without its submission time
+      const undated = { ...request, submitted_at: undefined };
+      if (source === "receipt") inbox.recordReview(id, undated);
+      else {
+        reviews.push(undated);
+        await inbox.refresh("requested");
+      }
+      // Then the PR still waits on the author from 10:00
+      expect(inbox.list("requested").prs[0].waitingSince).toEqual(request.submitted_at);
+    },
+  );
+
+  test("an undated approval does not supersede a dated change request", async () => {
+    // Given I requested changes at 10:00
+    await publish("CHANGES_REQUESTED");
+    // When GitHub also returns an approval without a submission time
+    reviews.push({ ...reviews[0], id: 2, state: "APPROVED", submitted_at: undefined });
+    await inbox.refresh("requested");
+    // Then the dated request still determines Waiting
+    expect(inbox.list("requested").prs[0].waitingSince).toEqual("2026-11-06T10:00:00Z");
+  });
+
+  test("a higher GitHub ID breaks a tie between submission times", async () => {
     // Given a PR waiting on the author
     await publish("CHANGES_REQUESTED");
-    // When I approve the PR
+    // When I approve the PR in the same second
     await publish("APPROVED");
     // Then the previous handoff is complete
     expect(inboxMatches(inbox.list("requested").prs[0], "waiting")).toEqual(false);
@@ -684,9 +780,9 @@ describe("newChanges", () => {
   });
 
   test("deleting the handoff review ends Waiting even if an older review remains", async () => {
-    // Given two submitted reviews with the latest establishing Waiting
-    await publish("APPROVED");
-    // And I then hand the PR back to the author
+    // Given my first review already put the PR in Waiting
+    await publish("COMMENTED");
+    // And I then request changes
     await publish("CHANGES_REQUESTED");
     // When GitHub removes that latest review
     reviews.pop();

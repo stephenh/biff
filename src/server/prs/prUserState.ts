@@ -4,7 +4,7 @@ import type { PullRequestStatus } from "../../shared/prs/prs";
 import type { InboxPR } from "../../shared/prs/inbox/inbox";
 import { queryReviewByAlias, queryReconciledCursors } from "../stores/reviewStore";
 import { invalidateSinceReview } from "../reviews/sinceReview";
-import { queryLatestCompletedReview, queryReviewGitHubId } from "../stores/prReviewStore";
+import { queryLatestCompletedReview } from "../stores/prReviewStore";
 import {
   queryAttention,
   queryAttentionWithReview,
@@ -56,19 +56,14 @@ export function reviewWaitingStatus(
  *
  * `pr_user_state.last_review_id` names the review that new changes are measured from. This moves it
  * to the reader's newest completed review, once per review:
- * - `latest` is the reader's newest approval, change request, dismissal or commented review. An
- *   empty commented review counts only when Biff submitted it (`submittedReview`) or already
- *   follows it, because GitHub also creates one for each standalone inline comment.
- * - `previous` is the GitHub ID of the review Biff already follows. GitHub's review IDs only grow,
- *   so `previous >= latest.github_id` means the followed review is the same or newer, and nothing
- *   changes. I.e. following review 42, a refresh whose newest review is 40 stays on 42.
+ * - `latest` is the reader's newest completed review (see `queryLatestCompletedReview`).
  * - `covered` holds when the review saw the last comparison's head: `seen.head` when the reader
  *   passed `seen`, otherwise the review's commit. With `seen`, its version must also still be
  *   current, so a base change at the same head isn't cleared. I.e. with the last comparison at
  *   head abc, a review of abc clears new changes, and a review of an older head leaves them set.
  *
- * It first clears the since-review labels when the reader's latest submitted review has no
- * recorded base; see `invalidateSinceReview`.
+ * Biff first clears stale labels if the reader's latest submitted review lacks a head or base
+ * (see `invalidateSinceReview`).
  */
 export function followLatestReview(
   db: Database,
@@ -82,9 +77,6 @@ export function followLatestReview(
   const current = queryAttention(db, pr);
   if (!current) return;
 
-  // GitHub also creates empty COMMENTED reviews for standalone inline comments. A comment-only
-  // review counts as completed only with a summary, when Biff submitted it, or when Biff follows
-  // it.
   const latest = queryLatestCompletedReview(
     db,
     pr,
@@ -93,9 +85,6 @@ export function followLatestReview(
     current.last_review_id,
   );
   if (!latest || latest.id === current.last_review_id) return;
-  const previous =
-    current.last_review_id === null ? undefined : queryReviewGitHubId(db, current.last_review_id);
-  if (previous !== undefined && previous >= latest.github_id) return;
 
   const comparison = review && queryReconciledCursors(db, review.id);
   const head = seen?.head ?? latest.commit_sha;

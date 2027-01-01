@@ -412,7 +412,9 @@ export function querySinceReviewHunks(db: Database, reviewId: ReviewId): SinceRe
 
 /** Forget every since-review label. */
 export function updateSinceReviewCleared(db: Database, reviewId: ReviewId): void {
-  db.query("UPDATE logical_hunks SET since_review=NULL WHERE review_id=?").run(reviewId);
+  db.query(
+    "UPDATE logical_hunks SET since_review=NULL WHERE review_id=? AND since_review IS NOT NULL",
+  ).run(reviewId);
 }
 
 /** Label a hunk new since the reader's review, unless it already has a label. */

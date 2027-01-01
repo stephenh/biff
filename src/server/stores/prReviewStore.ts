@@ -13,18 +13,23 @@ export interface PrReviewRow {
   submitted_at: string | null;
 }
 
+// GitHub assigns IDs when a review starts, so the last review to arrive can have a lower ID.
+// Prefer known submission times and break ties by ID, including when GitHub omitted both times.
+const latestReviewOrder = "submitted_at DESC,github_id DESC";
+
 /** Each reviewer's latest decision. A later comment leaves an earlier approval in effect. */
 export function queryLatestDecisions(db: Database, pr: string): { login: string; state: string }[] {
   return db
     .query<{ login: string; state: string }, [string]>(`SELECT login,state FROM (
-      SELECT login,state,ROW_NUMBER() OVER (PARTITION BY lower(login) ORDER BY submitted_at DESC,github_id DESC) AS latest
+      SELECT login,state,ROW_NUMBER() OVER (PARTITION BY lower(login) ORDER BY ${latestReviewOrder}) AS latest
       FROM pr_reviews WHERE pr_id=? AND state IN ('APPROVED','CHANGES_REQUESTED','DISMISSED') AND remote_deleted_at IS NULL
     ) WHERE latest=1 ORDER BY login`)
     .all(pr);
 }
 
 /**
- * Upsert a review with its stripped `body`.
+ * Upsert a review with its stripped `body`. Keep the known submission time when GitHub omits it
+ * so a repeated receipt or import cannot move the review behind an earlier one.
  *
  * `stamp` is Biff's change time, or null to keep the row's stamp.
  */
@@ -37,7 +42,8 @@ export function upsertReview(
 ): void {
   db.query(`INSERT INTO pr_reviews (pr_id,github_id,login,state,body,has_body,submitted_at,commit_sha,url,biff_changed_at_ms)
       VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(pr_id,github_id) DO UPDATE SET login=excluded.login,state=excluded.state,body=excluded.body,
-      has_body=excluded.has_body,submitted_at=excluded.submitted_at,commit_sha=excluded.commit_sha,url=excluded.url,remote_deleted_at=NULL,
+      has_body=excluded.has_body,submitted_at=COALESCE(excluded.submitted_at,pr_reviews.submitted_at),
+      commit_sha=excluded.commit_sha,url=excluded.url,remote_deleted_at=NULL,
       biff_changed_at_ms=COALESCE(excluded.biff_changed_at_ms,pr_reviews.biff_changed_at_ms)`).run(
     pr,
     review.id,
@@ -160,7 +166,7 @@ export function queryLatestSubmittedReview(
     WHERE pr_id=? AND login=? COLLATE NOCASE AND remote_deleted_at IS NULL
       AND state IN ('APPROVED','CHANGES_REQUESTED','COMMENTED','DISMISSED')
       AND (state!='COMMENTED' OR has_body=1 OR comparison_base_sha IS NOT NULL)
-    ORDER BY submitted_at DESC,github_id DESC LIMIT 1`)
+    ORDER BY ${latestReviewOrder} LIMIT 1`)
     .get(pr, viewer);
 }
 
@@ -185,7 +191,9 @@ export function updateReviewBase(db: Database, id: number, base: string): void {
 }
 
 /**
- * The reader's latest completed review, or undefined.
+ * The reader's latest completed review, or undefined when the reader hasn't completed one.
+ * Keep the followed review in the ordering even after GitHub deletes it. Otherwise a refresh
+ * could restore Waiting for an older review or clear new changes a second time.
  *
  * A standalone inline comment shouldn't clear new changes. Count an empty COMMENTED review only
  * if Biff just submitted it or already follows it. `submittedReview` is GitHub's receipt ID;
@@ -197,24 +205,17 @@ export function queryLatestCompletedReview(
   viewer: string,
   submittedReview: number | null,
   followedReview: number | null,
-): { id: number; github_id: number; commit_sha: string | null; state: string } | undefined {
+): Pick<PrReviewRow, "id" | "commit_sha"> | undefined {
   return (
     db
       .query<
-        { id: number; github_id: number; commit_sha: string | null; state: string },
+        Pick<PrReviewRow, "id" | "commit_sha">,
         [string, string, number | null, number | null]
-      >(`SELECT id,github_id,commit_sha,state FROM pr_reviews
-    WHERE pr_id=? AND login=? COLLATE NOCASE AND state IN ('APPROVED','CHANGES_REQUESTED','COMMENTED','DISMISSED') AND remote_deleted_at IS NULL
-      AND (state!='COMMENTED' OR has_body=1 OR github_id=? OR id=?)
-    ORDER BY github_id DESC LIMIT 1`)
-      .get(pr, viewer, submittedReview, followedReview) ?? undefined
-  );
-}
-
-/** The GitHub ID of a saved review. */
-export function queryReviewGitHubId(db: Database, id: number): number | undefined {
-  return (
-    db.query<{ github_id: number }, [number]>("SELECT github_id FROM pr_reviews WHERE id=?").get(id)
-      ?.github_id ?? undefined
+      >(`SELECT id,commit_sha FROM pr_reviews
+    WHERE pr_id=? AND login=? COLLATE NOCASE AND (id=? OR (
+      remote_deleted_at IS NULL AND state IN ('APPROVED','CHANGES_REQUESTED','COMMENTED','DISMISSED')
+      AND (state!='COMMENTED' OR has_body=1 OR github_id=?)))
+    ORDER BY ${latestReviewOrder} LIMIT 1`)
+      .get(pr, viewer, followedReview, submittedReview) ?? undefined
   );
 }
