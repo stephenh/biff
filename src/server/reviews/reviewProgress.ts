@@ -5,7 +5,7 @@ import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import type { ReviewId, ReviewRef } from "../../shared/reviews/reviews";
 import type { Services } from "../daemon/services";
 import { readDiscussion } from "./reviewThreads";
-import { refreshConversation } from "../pullRequests/conversationImport";
+import { refreshConversation } from "../prs/conversationImport";
 import { reviewReconciliation, waitForReviewComparison } from "./reconciliationJobs";
 import { queryPrFileReviewed } from "../stores/logicalHunkStore";
 import { followUpHunk, followUps, followUpThread } from "./followUps";

@@ -6,7 +6,7 @@ import type { ReviewId } from "../../../src/shared/reviews/reviews";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
-import { saveCommentReceipt } from "../../../src/server/pullRequests/conversationImport";
+import { saveCommentReceipt } from "../../../src/server/prs/conversationImport";
 import { recordPullRequest } from "../../../src/server/reviews/reviews";
 
 describe("followUpPersistence", () => {

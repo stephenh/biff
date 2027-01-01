@@ -115,7 +115,7 @@ import { useTouchCursor } from "./useTouchCursor";
 import { TouchControls } from "./TouchControls";
 import { HistoricalDiff } from "./HistoricalDiff";
 import { useLogicalHunkObservations } from "../reviews/useLogicalHunkObservations";
-import { useSinceReview } from "../pullRequests/useSinceReview";
+import { useSinceReview } from "../prs/useSinceReview";
 import { useReviewSymbols, type ReviewSymbolSource } from "../symbols/useReviewSymbols";
 import { SymbolPicker } from "../symbols/SymbolPicker";
 import { TestPicker } from "../symbols/TestPicker";

@@ -1,5 +1,5 @@
 import { autoReadCommentAuthors } from "../preferences";
-import type { PullEvent } from "../inbox/inbox";
+import type { PullEvent } from "../prs/inbox/inbox";
 import type { Conversation, GitHubComment } from "./githubComments";
 
 /** Use the same message identities in dashboard snapshots and every discussion view. */

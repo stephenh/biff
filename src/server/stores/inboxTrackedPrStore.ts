@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { InboxTab, TrackedPullRequest } from "../../shared/inbox/inbox";
+import type { InboxTab, TrackedPullRequest } from "../../shared/prs/inbox/inbox";
 
 /**
  * A PR the inbox remembers in a tab, whether or not discovery still returns it.

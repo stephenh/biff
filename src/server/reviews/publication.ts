@@ -9,7 +9,7 @@ import type {
   ThreadResolution,
 } from "../github/githubClient";
 import { writeOutcomeUnknown } from "../github/ghCommand";
-import { saveCommentReceipt } from "../pullRequests/conversationImport";
+import { saveCommentReceipt } from "../prs/conversationImport";
 import { findOrCreateReview } from "./reviews";
 import { prAlias } from "../../shared/reviews/reviewAliases";
 import { updateGitHubMessage } from "../stores/reviewMessageStore";

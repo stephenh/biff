@@ -5,9 +5,9 @@ import { needsPrComparison, recordLatestHunks, type LatestHunk } from "./logical
 import { identifyPatchUnits } from "../../shared/diffs/hunkIdentity";
 import { importSourceMayHelp, findImportGroups } from "../../shared/diffs/importGroups";
 import { isAutoReviewedFile, isReviewableTextHunk } from "../../shared/reviews/logicalHunks";
-import type { PullRequestDiff } from "../../shared/pullRequests/pullRequests";
+import type { PullRequestDiff } from "../../shared/prs/prs";
 import type { GitHubClient } from "../github/githubClient";
-import type { FileSources } from "../pullRequests/fileSources";
+import type { FileSources } from "../prs/fileSources";
 import type { ReconciliationReporter } from "./reconciliationJobs";
 import { queryNeedsHunkHistory } from "../stores/logicalHunkStore";
 import { queryReviewByAlias } from "../stores/reviewStore";

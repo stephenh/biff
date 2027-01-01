@@ -1,5 +1,5 @@
-import { refreshConversation } from "../../../src/server/pullRequests/conversationImport";
-import { readConversation } from "../../../src/server/pullRequests/conversation";
+import { refreshConversation } from "../../../src/server/prs/conversationImport";
+import { readConversation } from "../../../src/server/prs/prConversation";
 import { commitAt, FakeGitHub } from "../../fakes/FakeGitHub";
 import { readDiscussion, updateDiscussion } from "../../../src/server/reviews/reviewThreads";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";

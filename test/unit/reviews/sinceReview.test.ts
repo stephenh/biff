@@ -2,8 +2,8 @@ import { updateHunkApprovals } from "../../../src/server/reviews/logicalHunks";
 import { reviewIdFor } from "../../support/reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
-import { storeSummary } from "../../../src/server/pullRequests/prs";
-import { saveReviewReceipt } from "../../../src/server/pullRequests/prReviews";
+import { storeSummary } from "../../../src/server/prs/prs";
+import { saveReviewReceipt } from "../../../src/server/prs/prReviews";
 import { beginHunkGeneration } from "../../../src/server/reviews/hunkGenerations";
 import { recordPullRequest } from "../../../src/server/reviews/reviews";
 import { recordPrHunks } from "../../../src/server/reviews/reconciliation";
@@ -15,7 +15,7 @@ import {
 import { insertUserStateIfMissing } from "../../../src/server/stores/prUserStateStore";
 import { createApi } from "../../../src/server/daemon/api";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
-import type { PullRequestDiff } from "../../../src/shared/pullRequests/pullRequests";
+import type { PullRequestDiff } from "../../../src/shared/prs/prs";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
 

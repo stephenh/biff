@@ -18,7 +18,7 @@ import {
   type HunkIdentity,
 } from "../../../src/shared/diffs/hunkIdentity";
 import { parsePatch } from "../../../src/client/viewer/patches";
-import type { ReviewThread } from "../../../src/shared/reviews/reviewThreads";
+import { newReviewThread } from "../../support/reviewThreads";
 
 describe("logicalHunks", () => {
   let directory: string;
@@ -49,7 +49,7 @@ describe("logicalHunks", () => {
   test("comments, flags, and approval share one durable identity", async () => {
     // Given an anchored comment on an unapproved edit
     await updateDiscussion(storage, scope, (discussion) => {
-      discussion.threads.push(thread(hunk));
+      discussion.threads.push(newReviewThread({ hunk }));
     });
     const before = storage.db
       .query<{ hunk_id: string }, []>("SELECT hunk_id FROM thread_anchors")
@@ -77,7 +77,7 @@ describe("logicalHunks", () => {
   test("unapproving a hunk preserves its follow-up and comment anchor", async () => {
     // Given a flagged, approved, commented edit
     await updateDiscussion(storage, scope, (discussion) => {
-      discussion.threads.push(thread(hunk));
+      discussion.threads.push(newReviewThread({ hunk }));
     });
     await followUpHunk(storage, reviewIdFor(storage, scope), "pr", hunk, "head", true);
     const before = await readDiscussion(storage, scope);
@@ -187,7 +187,7 @@ describe("logicalHunks", () => {
   test("commented hunk identity and text/metadata approvals survive restart", async () => {
     // Given a commented, flagged hunk and text/metadata approvals
     await updateDiscussion(storage, scope, (discussion) => {
-      discussion.threads.push(thread(hunk));
+      discussion.threads.push(newReviewThread({ hunk }));
     });
     await followUpHunk(storage, reviewIdFor(storage, scope), "pr", hunk, "head", true);
     const original = storage.db.query<{ id: string }, []>("SELECT id FROM logical_hunks").get()!;
@@ -260,28 +260,6 @@ describe("logicalHunks", () => {
     storage = new Storage(`${directory}/state.sqlite`);
   }
 });
-
-/** Give the edit a real anchor before approval state is attached to it. */
-function thread(hunk: HunkIdentity): ReviewThread {
-  return {
-    id: "thread",
-    kind: "biff",
-    resolved: false,
-    humanChangeVersion: 0,
-    anchor: {
-      path: hunk.path,
-      side: "RIGHT",
-      line: hunk.newLine,
-      endLine: hunk.newLine,
-      commitId: "head",
-      excerpt: "after();",
-    },
-    hunk: { hunk, offset: 0, text: "after();" },
-    messages: [
-      { id: "message", author: "user", body: "Question", sequence: 1, createdAt: "today" },
-    ],
-  };
-}
 
 /** Record a patch's hunks the way the inbox and local reviews do, capturing the token before parsing. */
 async function recordPatch(

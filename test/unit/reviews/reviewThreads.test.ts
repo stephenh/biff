@@ -16,7 +16,7 @@ import { commitAt, FakeGitHub, type FakePullRequest } from "../../fakes/FakeGitH
 import type { GitHubComment } from "../../../src/shared/reviews/githubComments";
 import type { PendingReview } from "../../../src/shared/reviews/pendingReviews";
 import { createApi } from "../../../src/server/daemon/api";
-import { importConversation } from "../../../src/server/pullRequests/conversationImport";
+import { importConversation } from "../../../src/server/prs/conversationImport";
 import { queryReviewMetadata } from "../../../src/server/stores/reviewStore";
 import { commentHunks } from "../../../src/shared/reviews/commentHunks";
 import { apiClient } from "../../support/apiClient";

@@ -1,6 +1,6 @@
 import { parsePatchFiles } from "@pierre/diffs";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
-import type { InboxAction } from "../../../src/shared/inbox/inbox";
+import type { InboxAction } from "../../../src/shared/prs/inbox/inbox";
 import type { PullRequestInput, ReviewInput } from "../../support/testRouter";
 import { expect, type Biff } from "./server";
 

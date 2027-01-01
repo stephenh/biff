@@ -11,7 +11,7 @@
 @import "./labels.css";
 @import "../viewer/diff.css";
 @import "./shell.css";
-@import "../inbox/inbox.css";
+@import "../prs/inbox/inbox.css";
 @import "./pageStates.css";
 @import "../reviews/discussions.css";
 @import "./responsive.css";
