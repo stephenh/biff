@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { WorkingCopies } from "../../../src/server/workingCopies/workingCopies";
 import { runCommand } from "../../../src/server/daemon/commands";
 import { createCaller } from "../../../src/server/trpc/router";
-import { acceptSnapshot } from "../../../src/server/reviews/reviewSnapshots";
+import { acceptSnapshot } from "../../../src/server/agentSessions/reviewSnapshots";
 import { Storage } from "../../../src/server/database/storage";
 import { stopServices, type Services } from "../../../src/server/daemon/services";
 import { testServices } from "../../support/testServices";

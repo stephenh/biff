@@ -3,9 +3,12 @@ import {
   findByMarker,
   findReviewByComments,
   markedInlineBody,
-  overviewAndStatus,
   publicationMarker,
   stripPublicationMarker,
+  withMarker,
+} from "../../src/server/github/publicationMarkers";
+import {
+  overviewAndStatus,
   type CommentKind,
   type Comparison,
   type DiffContents,
@@ -14,14 +17,14 @@ import {
   type InlinePendingComment,
   type ThreadResolution,
 } from "../../src/server/github/githubClient";
-import type { ThreadSync } from "../../src/server/discussions/threadSync";
+import type { ThreadSync } from "../../src/server/reviews/threadAttachments";
 import type {
   InboxTab,
   PullEvent,
   PullRequestRead,
   TrackedPullRequest,
-} from "../../src/shared/inbox/inbox";
-import { parsePrAlias, prAlias } from "../../src/shared/reviewAlias";
+} from "../../src/shared/prs/inbox/inbox";
+import { parsePrAlias, prAlias } from "../../src/shared/reviews/reviewAliases";
 import type {
   Commit,
   FailedCheck,
@@ -30,9 +33,9 @@ import type {
   PullRequestDiff,
   PullRequestStatus,
   PullRequestSummary,
-} from "../../src/shared/pullRequests/pullRequests";
-import type { Conversation, GitHubComment } from "../../src/shared/discussions/githubComments";
-import type { ReviewSubmission } from "../../src/shared/discussions/pendingReview";
+} from "../../src/shared/prs/prs";
+import type { Conversation, GitHubComment } from "../../src/shared/reviews/githubComments";
+import type { ReviewSubmission } from "../../src/shared/reviews/pendingReviews";
 
 /** Skip attachment updates in tests that don't need a diff. */
 export const idleThreadSync: Pick<ThreadSync, "refresh"> = { refresh: async () => {} };
@@ -886,11 +889,4 @@ function threadResolution(thread: GitHubThread): ThreadResolution {
     canResolve: thread.viewerCanResolve,
     canReopen: thread.viewerCanUnresolve,
   };
-}
-
-/** `body` with the hidden marker for `submissionId` appended, or `body` alone without one. */
-function withMarker(body: string, submissionId: string | undefined): string {
-  return submissionId === undefined
-    ? body
-    : `${body}\n\n${publicationMarker(submissionId, submissionId)}`;
 }

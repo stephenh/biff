@@ -1,17 +1,17 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
-import type { PullRequestRef } from "../../server/trpc/refs";
-import type { PullRequestDiff } from "../../shared/pullRequests/pullRequests";
-import { reviewAlias } from "../../shared/reviewAlias";
+import type { PullRequestRef } from "../../shared/reviews/reviews";
+import type { PullRequestDiff } from "../../shared/prs/prs";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import {
   BiffThreadComposer,
   type LocalDiscussion,
   useLocalDiscussion,
-} from "../discussions/LocalDiscussion";
+} from "../reviews/LocalDiscussion";
 import { ReloadButton } from "../ui/ReloadButton";
-import { usePullRequestDiscussion } from "../discussions/usePullRequestDiscussion";
-import { pullRequestSources, usePullRequestDiff } from "../pullRequests/usePullRequestDiff";
-import { PullRequestUpdateNotice } from "../pullRequests/PullRequestUpdateNotice";
+import { usePullRequestDiscussion } from "../reviews/usePullRequestDiscussion";
+import { pullRequestSources, usePullRequestDiff } from "../prs/usePullRequestDiff";
+import { PullRequestUpdateNotice } from "../prs/PullRequestUpdateNotice";
 import { ActivityIndicator } from "../resources/ActivityIndicator";
 import { useResource } from "../resources/resource";
 import { useResourceEvents } from "../resources/resourceEvents";

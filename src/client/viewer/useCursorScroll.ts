@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { FileDiffMetadata, VirtualizedFileDiff, Virtualizer } from "@pierre/diffs";
-import type { ReviewLine } from "../../shared/discussions/discussion";
+import type { ReviewLine } from "../../shared/reviews/reviewThreads";
 import type { ViewerNavigation } from "../navigation/viewerNavigation";
 import { createSmoothScroll, type SmoothScroll } from "../ui/smoothScroll";
 import { diffContainer, revealDiffLine } from "./diffViewport";

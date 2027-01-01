@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { feedbackSummary } from "../../../src/integrations/feedback";
-import type { ReviewMessage, ReviewThread } from "../../../src/shared/discussions/discussion";
+import type { ReviewMessage, ReviewThread } from "../../../src/shared/reviews/reviewThreads";
 
 describe("feedback", () => {
   test("the summary shows where the reader commented and what they wrote", () => {

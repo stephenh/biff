@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { ReviewThread } from "../../shared/discussions/discussion";
+import type { ReviewThread } from "../../shared/reviews/reviewThreads";
 import type { ReviewId } from "../../shared/reviews/reviews";
 
 /** Where a thread shows in the current comparison, and whether its anchor matched there. */

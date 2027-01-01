@@ -2,9 +2,9 @@ import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import type { Services } from "../daemon/services";
 import { agentSessionsRouter } from "../agentSessions/agentSessionsRouter";
 import { createCallerFactory, router } from "./init";
-import { inboxRouter } from "../inbox/inboxRouter";
+import { inboxRouter } from "../prs/inbox/inboxRouter";
 import { insightsRouter } from "../insights/insightsRouter";
-import { prRouter } from "../pullRequests/prRouter";
+import { prRouter } from "../prs/prRouter";
 import { reviewRouter } from "../reviews/reviewRouter";
 import { workingCopiesRouter } from "../workingCopies/workingCopiesRouter";
 
