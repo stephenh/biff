@@ -22,9 +22,13 @@ Inside `unit/` and `browser/`, a test lives in the folder of the feature whose b
 
 Most behavior belongs here, because it is fast and exact. Call procedures with `createCaller` from `src/server/trpc/router.ts`, and domain functions directly. Use `apiClient` only to cover the HTTP layer itself: routing, host and origin checks, validation messages.
 
-Build services with `testServices(storage, github)` from `support/testServices.ts`. It wires every service the way `src/server/daemon/index.ts` does, with GitHub answered by `github`, a `GitHubClient`. Close with `stopServices(services)` so background work finishes before the database closes.
+Inside a Bun test, call `const { caller, github, storage } = testContext()` from `support/testServices.ts`. Each call gives you a typed procedure caller, an empty `FakeGitHub`, an in-memory SQLite database and the daemon's `services`. Bun calls `stopServices` after the test, even if an assertion fails.
 
-Use `FakeGitHub` from `fakes/FakeGitHub.ts` for GitHub. It holds PRs, commits, diffs, files, comments, reviews, threads and review requests as state. Its writes change that state, so a test asserts what GitHub ends up holding, not which `gh` arguments ran. Seed a PR with `github.add(summary, activity, options)`. The default `testServices` client is an empty `FakeGitHub`, so any GitHub read fails. Opening a PR starts background reconciliation, as in production, so give the PR its `changedFiles` and `files`.
+If you need your own database, GitHub client, viewer or managed working copies, use `testServices(storage, github)` directly. Call `stopServices(services)` yourself. It gives background work up to ten seconds to finish before closing the database.
+
+Use `FakeGitHub` from `fakes/FakeGitHub.ts` for GitHub. It holds PRs, commits, diffs, files, comments, reviews, threads and review requests as state. Its writes change that state, so a test asserts what GitHub ends up holding, not which `gh` arguments ran. Use `github.open("example/project/12", { head, patch, changedFiles: 1 })` for a one-file PR or `github.add(summary, activity, options)` for a custom summary and activity.
+
+Opening a PR diff starts background reconciliation. Set `changedFiles` to the number of files in the patch. If the count is missing or differs, Biff treats the diff as incomplete and skips classification for every hunk. Only files with changes that might belong to a multiline import need source text for classification. Supply those files by path in `files[base]` and `files[head]`.
 
 Only `unit/github/` drives `GhClient` and `GhCommand` through a scripted `gh` command, to check the real client's arguments and parsing.
 

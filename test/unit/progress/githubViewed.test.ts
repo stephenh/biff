@@ -1,158 +1,119 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { FakeGitHub } from "../../fakes/FakeGitHub";
+import { describe, expect, spyOn, test } from "bun:test";
 import { hunkApprovals } from "../../../src/server/progress/logicalHunks";
-import { settleReviewReconciliations } from "../../../src/server/reviews/reconciliationJobs";
-import { stopServices, type Services } from "../../../src/server/daemon/services";
-import { Storage } from "../../../src/server/database/storage";
-import { createCaller } from "../../../src/server/trpc/router";
-import { identifyHunks, type RenderedHunk } from "../../../src/shared/diffs/hunkIdentity";
-import type { PullRequestDiff } from "../../../src/shared/pullRequests/pullRequests";
-import { parsePatch } from "../../../src/client/viewer/patches";
+import { waitForReviewComparison } from "../../../src/server/reviews/reconciliationJobs";
+import { identifyPatchHunks, type RenderedHunk } from "../../../src/shared/diffs/hunkIdentity";
+import { prAlias } from "../../../src/shared/reviews/reviewAliases";
 import { reviewIdFor } from "../../support/reviewIds";
-import { testServices } from "../../support/testServices";
+import { testContext } from "../../support/testServices";
+
+const pr = { repo: "example/project", number: 12 };
+const alias = prAlias(pr.repo, pr.number);
+const head = "a".repeat(40);
+const patch =
+  "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-first();\n+changed();\n@@ -20 +20 @@\n-second();\n+updated();\n";
 
 describe("githubViewed", () => {
-  const pr = { repo: "example/project", number: 12 };
-  const head = "a".repeat(40);
-  const base = "b".repeat(40);
-  const patch =
-    "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-first();\n+changed();\n@@ -20 +20 @@\n-second();\n+updated();\n";
-  let storage: Storage;
-  let services: Services;
-  let pushed: { path: string; viewed: boolean }[];
-  let failing: boolean;
-  let hunks: RenderedHunk[];
-
-  beforeEach(async () => {
-    storage = new Storage(":memory:");
-    pushed = [];
-    failing = false;
-    const github = new FakeGitHub();
-    github.pullRequestDiff = async () => fixture();
-    github.pullRequest = async () => fixture().pr;
-    github.setFileViewed = async (_repo, _number, path, viewed) => {
-      if (failing) throw new Error("GitHub unavailable");
-      pushed.push({ path, viewed });
-    };
-    services = testServices(storage, github);
-    services.threadSync.refresh = async () => {};
-    hunks = await identifyHunks(parsePatch(patch));
-    // Opening the PR records its hunks, which says what the file's completion is.
-    await createCaller(services).pr.openDiff({ pr });
-    await settleReviewReconciliations(storage);
-  });
-  afterEach(async () => {
-    await stopServices(services);
-  });
-
   test("approving a file's last unreviewed hunk marks it viewed", async () => {
     // Given one of the file's two hunks is approved
+    const { save, hunks, viewed, pushes } = await openReview();
     await save([hunks[0]], true);
+    expect(pushes).toHaveBeenCalledTimes(0);
     // When the reader approves the other one
     await save([hunks[1]], true);
     // Then GitHub marks the file viewed once
-    expect(pushed).toEqual([{ path: "file.ts", viewed: true }]);
+    expect(viewed).toEqual({ "file.ts": true });
+    expect(pushes).toHaveBeenCalledTimes(1);
   });
 
-  test("approving a hunk of an incomplete file pushes nothing", async () => {
+  test("approving only part of a file skips the Viewed update", async () => {
     // Given a file with two unreviewed hunks
+    const { save, hunks, viewed, pushes } = await openReview();
     // When the reader approves one
     await save([hunks[0]], true);
     // Then GitHub's Viewed checkbox is left alone
-    expect(pushed).toEqual([]);
+    expect(viewed).toEqual({});
+    expect(pushes).toHaveBeenCalledTimes(0);
   });
 
   test("unreviewing a hunk of a reviewed file unmarks it", async () => {
     // Given a reviewed file
+    const { save, hunks, viewed, pushes } = await openReview();
     await save(hunks, true);
+    expect(viewed).toEqual({ "file.ts": true });
+    expect(pushes).toHaveBeenCalledTimes(1);
     // When the reader unreviews one hunk
     await save([hunks[0]], false);
     // Then GitHub unmarks the file after marking it
-    expect(pushed).toEqual([
-      { path: "file.ts", viewed: true },
-      { path: "file.ts", viewed: false },
-    ]);
+    expect(viewed).toEqual({ "file.ts": false });
+    expect(pushes).toHaveBeenCalledTimes(2);
   });
 
-  test("a failed push still saves the approvals", async () => {
-    // Given GitHub is failing
-    failing = true;
+  test("Biff saves approvals even when GitHub rejects the Viewed update", async () => {
+    // Given GitHub rejects changes to Viewed
+    const { github, storage, save, hunks } = await openReview();
+    github.fail("setFileViewed", "GitHub unavailable");
     // When the reader marks the file reviewed
-    const saved = save(hunks, true);
-    await saved.catch(() => {});
+    await expect(save(hunks, true)).rejects.toThrow("GitHub unavailable");
     // Then both approvals are saved
-    expect(await hunkApprovals(storage, reviewIdFor(storage, "example/project/12"))).toMatchObject([
+    expect(await hunkApprovals(storage, reviewIdFor(storage, alias))).toMatchObject([
       { hash: hunks[0].hash },
       { hash: hunks[1].hash },
     ]);
   });
 
-  test("resending a batch after a failed push marks the file viewed", async () => {
-    // Given a file-reviewed batch whose push failed
-    failing = true;
-    await save(hunks, true).catch(() => {});
+  test("retrying the same approvals after a failed Viewed update marks the file viewed", async () => {
+    // Given GitHub rejected the first push
+    const { github, save, hunks, viewed, pushes } = await openReview();
+    const failure = github.fail("setFileViewed", "GitHub unavailable");
+    await expect(save(hunks, true)).rejects.toThrow("GitHub unavailable");
+    expect(viewed).toEqual({});
     // And GitHub recovers
-    failing = false;
+    failure.stop();
     // When Activity's Retry sends the same batch again
     await save(hunks, true);
-    // Then GitHub marks the file viewed
-    expect(pushed).toEqual([{ path: "file.ts", viewed: true }]);
+    // Then GitHub marks the file viewed once
+    expect(viewed).toEqual({ "file.ts": true });
+    expect(pushes).toHaveBeenCalledTimes(1);
   });
 
-  test("a local review never pushes", async () => {
-    // Given a local review of the same file
+  test("approving a local file never updates GitHub's Viewed checkbox", async () => {
+    // Given a local review of a two-hunk file
+    const { storage, caller, github } = testContext();
+    const { hunks } = await identifyPatchHunks(patch);
+    const pushes = spyOn(github, "setFileViewed");
     storage.db
       .query("INSERT INTO working_copies (id,name,path) VALUES (?,?,?)")
       .run("workingCopy", "Fixture", "/fixture");
     const local = { workingCopy: "workingCopy", id: "c".repeat(64) };
     // When the reader approves every hunk
-    await createCaller(services).review.saveApprovals({
+    await caller.review.saveApprovals({
       review: local,
       head,
-      changes: hunks.map((identity) => ({ identity: unitIdentity(identity), reviewed: true })),
+      changes: hunks.map((identity) => ({ identity, reviewed: true })),
     });
-    // Then GitHub is not called
-    expect(pushed).toEqual([]);
+    // Then Biff sends no Viewed update
+    expect(pushes).toHaveBeenCalledTimes(0);
   });
+});
+
+/** Open a two-hunk file and let Biff record which hunks count toward completion. */
+async function openReview() {
+  const { storage, github, caller } = testContext();
+  const { viewed } = github.open(alias, { head, patch, changedFiles: 1 });
+  // The checkbox alone can't show duplicate writes. Install the spy before `github.fail` wraps it
+  // so it counts only Viewed updates that reach the fake, excluding attempts the fault rejects.
+  const pushes = spyOn(github, "setFileViewed");
+  const { hunks } = await identifyPatchHunks(patch);
+  await caller.pr.openDiff({ pr });
+  await waitForReviewComparison(storage, alias);
+  return { storage, github, hunks, viewed, pushes, save };
 
   /** Save one file's batch through the API, as the browser does. */
   function save(changed: RenderedHunk[], reviewed: boolean) {
-    return createCaller(services).review.saveApprovals({
+    return caller.review.saveApprovals({
       review: pr,
       head,
-      changes: changed.map((identity) => ({ identity: unitIdentity(identity), reviewed })),
+      changes: changed.map((identity) => ({ identity, reviewed })),
     });
   }
-
-  /** A one-file PR with two plain hunks, so classification needs no file contents. */
-  function fixture(): PullRequestDiff {
-    return {
-      commit: "all",
-      commits: [],
-      pr: {
-        changed_files: 1,
-        number: 12,
-        title: "Fixture",
-        body: "",
-        html_url: "",
-        state: "open",
-        draft: false,
-        user: { login: "author" },
-        head: { sha: head, ref: "topic" },
-        base: { sha: base, ref: "main" },
-      },
-      patch,
-    };
-  }
-});
-
-/** Only the fields the API accepts, not a rendered hunk's navigation coordinates. */
-function unitIdentity(hunk: RenderedHunk) {
-  return {
-    path: hunk.path,
-    hash: hunk.hash,
-    oldLine: hunk.oldLine,
-    newLine: hunk.newLine,
-    duplicate: hunk.duplicate,
-  };
 }
