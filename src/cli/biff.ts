@@ -12,7 +12,7 @@ import {
 import { TRPCClientError } from "@trpc/client";
 import { agentBrowserOrigin, biffClient, browserOrigin, daemonHealth } from "./client";
 import { reviewCommand } from "./review";
-import { githubPullRequest, reviewAlias } from "../shared/reviewAlias";
+import { githubPullRequest, reviewAlias } from "../shared/reviews/reviewAliases";
 
 const args = process.argv.slice(2);
 if (args.includes("--help")) {

@@ -26,7 +26,7 @@ import {
   updateMergedHunkHistory,
 } from "../stores/logicalHunkStore";
 import { updateMergedSessions } from "../stores/agentSessionStore";
-import { invalidateHunkGenerations } from "../progress/hunkGenerations";
+import { invalidateHunkGenerations } from "./hunkGenerations";
 
 /**
  * Merge a PR's review into the local review that recorded its head as a tip.

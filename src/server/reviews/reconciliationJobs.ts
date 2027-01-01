@@ -1,5 +1,5 @@
 import { perStorage, type Storage } from "../database/storage";
-import type { ReconciliationStatus } from "../../shared/progress/reconciliation";
+import type { ReconciliationStatus } from "../../shared/reviews/reconciliation";
 
 interface Job {
   status: ReconciliationStatus;

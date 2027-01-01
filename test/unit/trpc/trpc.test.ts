@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { createApi } from "../../../src/server/daemon/api";
-import { readDiscussion } from "../../../src/server/discussions/discussionThreads";
+import { readDiscussion } from "../../../src/server/reviews/reviewThreads";
 import { findOrCreateReview } from "../../../src/server/reviews/reviews";
 import { Storage } from "../../../src/server/database/storage";
 import type { Services } from "../../../src/server/daemon/services";

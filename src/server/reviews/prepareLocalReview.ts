@@ -4,9 +4,9 @@ import type { WorkingCopies } from "../workingCopies/workingCopies";
 import type { LocalSnapshot } from "../../shared/workingCopies/workingCopies";
 import { findOrCreateLocalReview } from "./localReviews";
 import { closeReview } from "./reviews";
-import { parsePatchHunks, recordLatestHunks } from "../progress/logicalHunks";
-import { beginHunkGeneration } from "../progress/hunkGenerations";
-import { parsePrAlias } from "../../shared/reviewAlias";
+import { parsePatchHunks, recordLatestHunks } from "./logicalHunks";
+import { beginHunkGeneration } from "./hunkGenerations";
+import { parsePrAlias } from "../../shared/reviews/reviewAliases";
 
 /**
  * Find or create a local snapshot's review, and record its hunks, before the browser or an agent

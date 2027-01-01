@@ -6,7 +6,7 @@ import {
   type FileDiffMetadata,
   type FileDiffOptions,
 } from "@pierre/diffs";
-import type { ReviewLine } from "../../shared/discussions/discussion";
+import type { ReviewLine } from "../../shared/reviews/reviewThreads";
 import { DiffSurface } from "./DiffSurface";
 import type { ReviewFile } from "./patches";
 import { CollapseDeletedContext } from "../app/Settings";

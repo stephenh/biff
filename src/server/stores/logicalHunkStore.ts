@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
-import type { ReviewedHunk } from "../../shared/progress/hunkProgress";
-import type { Comparison, SeenHunks } from "../../shared/progress/hunkHistory";
+import type { ReviewedHunk } from "../../shared/reviews/logicalHunks";
+import type { Comparison, SeenHunks } from "../../shared/reviews/logicalHunkObservations";
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import type { ReviewId } from "../../shared/reviews/reviews";
 import { queryReconciledCursors } from "./reviewStore";

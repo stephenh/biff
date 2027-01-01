@@ -1,5 +1,5 @@
-import type { PullRequestRead } from "../../shared/inbox/inbox";
-import { prAlias } from "../../shared/reviewAlias";
+import type { PullRequestRead } from "../../shared/prs/inbox/inbox";
+import { prAlias } from "../../shared/reviews/reviewAliases";
 import type { GitHubClient } from "./githubClient";
 
 /**
