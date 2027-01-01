@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import type { LocalSnapshot, Revision } from "../../shared/workingCopies/workingCopies";
-import type { WorkingCopyReviewRef } from "../../server/trpc/refs";
+import type { WorkingCopyReviewRef } from "../../shared/reviews/reviews";
 import { useResource } from "../resources/resource";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import { trpc } from "../resources/trpc";
@@ -15,8 +15,8 @@ import {
   LocalDiscussionPanel,
   BiffThreadComposer,
   useLocalDiscussion,
-} from "../discussions/LocalDiscussion";
-import { ActiveTime } from "../progress/ActiveTime";
+} from "../reviews/LocalDiscussion";
+import { ActiveTime } from "../reviews/ActiveTime";
 import { ReviewPage } from "../app/ReviewPage";
 
 /** Local review URLs carry the working copy and revision, including mutable @ and @-. */

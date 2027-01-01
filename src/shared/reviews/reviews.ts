@@ -11,3 +11,12 @@ export interface ReviewIdentity {
   local?: { workingCopy: string; bookmark: string };
   closed: boolean;
 }
+
+/** A GitHub PR, named as `owner/name` plus its number. */
+export type PullRequestRef = { repo: string; number: number };
+
+/** A local review in a registered working copy. `id` is a durable review ID or a jj change ID. */
+export type WorkingCopyReviewRef = { workingCopy: string; id: string };
+
+/** A PR or local review as the browser and procedures name it. */
+export type ReviewRef = PullRequestRef | WorkingCopyReviewRef;

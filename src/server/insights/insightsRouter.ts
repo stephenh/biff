@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import type { Discussion } from "../../shared/discussions/discussion";
+import type { Discussion } from "../../shared/reviews/reviewThreads";
 import { procedure, router } from "../trpc/init";
 import { PullRequestRef } from "../trpc/refs";
 import { CommentText, CommitSha, RequiredSubmissionId } from "../trpc/schemas";

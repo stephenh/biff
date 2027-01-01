@@ -36,28 +36,7 @@ export function updateSentSummaryCleared(db: Database, review: ReviewId, sent: s
   ).run(sent, review);
 }
 
-/** Record a publication once. Returns false when it was already recorded. */
-export function insertPublicationReceipt(
-  db: Database,
-  review: ReviewId,
-  publicationId: number,
-): boolean {
-  const inserted = db
-    .query(
-      "INSERT INTO pending_review_receipts (review_id,kind,token) VALUES (?,'publication',?) ON CONFLICT DO NOTHING",
-    )
-    .run(review, String(publicationId));
-  return inserted.changes > 0;
-}
-
-/**
- * Move `from`'s pending review and its publication receipts to `to` when two reviews merge.
- *
- * Only the PR page writes a pending review, and it finds the review through the PR's alias. A
- * merge's `to` is a local review that has no PR yet, and a PR alias never points at such a
- * review. So `to` never has a pending review or receipts of its own.
- */
+/** Move the pending review from the PR's review to the local review. */
 export function updateMergedPendingReview(db: Database, from: ReviewId, to: ReviewId): void {
   db.query("UPDATE pending_reviews SET review_id=? WHERE review_id=?").run(to, from);
-  db.query("UPDATE pending_review_receipts SET review_id=? WHERE review_id=?").run(to, from);
 }
