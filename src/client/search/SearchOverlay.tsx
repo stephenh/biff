@@ -5,6 +5,12 @@ import { ModalHeader } from "../ui/ModalHeader";
 import { pickerShortcuts } from "../app/shortcutDefinitions";
 import { useActivity } from "../resources/activity";
 
+/** How many matching lines to list for one file, and for the whole review. */
+const fileLimit = 200;
+const reviewLimit = 500;
+/** How long to collect loaded files before listing their matches, in ms. */
+const indexInterval = 250;
+
 interface SearchOverlayProps {
   files: FileDiffMetadata[];
   query: string;
@@ -23,7 +29,12 @@ interface SearchOverlayProps {
  * The reading pane moves only when a result is chosen.
  */
 export function SearchOverlay(props: SearchOverlayProps) {
-  const [sources, setSources] = useState(new Map<FileDiffMetadata, FileDiffLoadedFiles>());
+  // Search the diff's own lines at first, then each file's whole text once its source loads.
+  const diffLines = useMemo(
+    () => new Map(props.files.map((file) => [file, searchLines(file)])),
+    [props.files],
+  );
+  const [sourceLines, setSourceLines] = useState(new Map<FileDiffMetadata, SearchLine[]>());
   const [loading, setLoading] = useState(Boolean(props.loadContents));
   const [failures, setFailures] = useState(0);
   const [attempt, setAttempt] = useState(0);
@@ -38,22 +49,11 @@ export function SearchOverlay(props: SearchOverlayProps) {
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLElement>(null);
   const restoreSelection = useRef(props.selected);
-  const indexed = useMemo(
-    () => props.files.map((file) => searchLines(file, sources.get(file))),
-    [props.files, sources],
-  );
   const needle = props.query.trim().toLowerCase();
-  const groups = props.files
-    .map((file, index) => ({
-      file,
-      index,
-      lines: needle
-        ? indexed[index].filter((line) => line.text.toLowerCase().includes(needle))
-        : [],
-      nameMatch: !needle || `${file.name} ${file.prevName ?? ""}`.toLowerCase().includes(needle),
-    }))
-    .filter((group) => group.nameMatch || group.lines.length);
-  const count = groups.reduce((total, group) => total + group.lines.length, 0);
+  const { groups, count } = useMemo(
+    () => findMatches(new Map([...diffLines, ...sourceLines]), props.files, needle),
+    [diffLines, sourceLines, needle],
+  );
 
   useEffect(() => {
     const previous = document.activeElement;
@@ -86,7 +86,7 @@ export function SearchOverlay(props: SearchOverlayProps) {
       result.focus();
       result.scrollIntoView({ block: "nearest" });
     }
-  }, [sources]);
+  }, [sourceLines]);
 
   useEffect(() => {
     if (!props.loadContents) return;
@@ -94,6 +94,19 @@ export function SearchOverlay(props: SearchOverlayProps) {
     setFailures(0);
     let stopped = false;
     let cursor = 0;
+    let arrived: [FileDiffMetadata, SearchLine[]][] = [];
+    // List new matches a few times a second. Doing it for every file would redraw the results
+    // hundreds of times in a large review, while the reader types.
+    const timer = setInterval(listArrived, indexInterval);
+
+    /** Add the files that loaded since the last call to the search. */
+    function listArrived() {
+      if (!arrived.length) return;
+      const batch = arrived;
+      arrived = [];
+      setSourceLines((current) => new Map([...current, ...batch]));
+    }
+
     /**
      * Load the next file's source until none are left.
      *
@@ -104,17 +117,21 @@ export function SearchOverlay(props: SearchOverlayProps) {
         const file = props.files[cursor++];
         try {
           const contents = await props.loadContents!(file);
-          if (!stopped) setSources((current) => new Map(current).set(file, contents));
+          if (!stopped) arrived.push([file, searchLines(file, contents)]);
         } catch {
           if (!stopped) setFailures((count) => count + 1);
         }
       }
     }
     void Promise.all([worker(), worker(), worker()]).then(() => {
-      if (!stopped) setLoading(false);
+      clearInterval(timer);
+      if (stopped) return;
+      listArrived();
+      setLoading(false);
     });
     return () => {
       stopped = true;
+      clearInterval(timer);
     };
   }, [props.files, props.loadContents, attempt]);
 
@@ -226,7 +243,7 @@ export function SearchOverlay(props: SearchOverlayProps) {
               </button>
               <span className="search-count">{group.lines.length}</span>
             </summary>
-            {group.lines.slice(0, 200).map((line) => (
+            {group.shown.map((line) => (
               <button
                 className={`search-result search-result-${line.change}`}
                 data-search-result={resultKey(group.file.name, line)}
@@ -246,9 +263,11 @@ export function SearchOverlay(props: SearchOverlayProps) {
                 {line.hidden && <span className="search-hidden">hidden</span>}
               </button>
             ))}
-            {group.lines.length > 200 && (
+            {group.lines.length > group.shown.length && (
               <p className="search-summary">
-                Showing first 200 matching lines. Refine your search to see more.
+                {group.shown.length
+                  ? `Showing first ${group.shown.length} matching lines. Refine your search to see more.`
+                  : "Refine your search to see these matches."}
               </p>
             )}
           </details>
@@ -256,6 +275,38 @@ export function SearchOverlay(props: SearchOverlayProps) {
       </div>
     </section>
   );
+}
+
+interface FileMatches {
+  file: FileDiffMetadata;
+  /** The file's index in the review. */
+  index: number;
+  lines: SearchLine[];
+  /** The first of `lines`, within `fileLimit` and what earlier files left of `reviewLimit`. */
+  shown: SearchLine[];
+}
+
+/** Find the files whose name or lines contain `needle`, and count all of the matching lines. */
+function findMatches(
+  linesByFile: Map<FileDiffMetadata, SearchLine[]>,
+  files: FileDiffMetadata[],
+  needle: string,
+): { groups: FileMatches[]; count: number } {
+  const groups: FileMatches[] = [];
+  let count = 0;
+  let room = reviewLimit;
+  for (const [index, file] of files.entries()) {
+    const lines = needle
+      ? linesByFile.get(file)!.filter((line) => line.lowerText.includes(needle))
+      : [];
+    const names = `${file.name} ${file.prevName ?? ""}`.toLowerCase();
+    if (!lines.length && !names.includes(needle)) continue;
+    const shown = lines.slice(0, Math.min(fileLimit, room));
+    room -= shown.length;
+    count += lines.length;
+    groups.push({ file, index, lines, shown });
+  }
+  return { groups, count };
 }
 
 /** Source coordinates keep the selection stable as full-source matches arrive. */
