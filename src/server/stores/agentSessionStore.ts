@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { ReviewThread } from "../../shared/reviews/reviewThreads";
 import type { ReviewId } from "../../shared/reviews/reviews";
 
-export interface SessionRow {
+export interface AgentSessionRow {
   id: string;
   working_copy_id: string;
   agent_session: string;
@@ -18,9 +18,10 @@ export interface SessionRow {
 }
 
 /** One session by its ID. */
-export function querySession(db: Database, id: string): SessionRow | undefined {
+export function querySession(db: Database, id: string): AgentSessionRow | undefined {
   return (
-    db.query<SessionRow, [string]>("SELECT * FROM agent_sessions WHERE id=?").get(id) ?? undefined
+    db.query<AgentSessionRow, [string]>("SELECT * FROM agent_sessions WHERE id=?").get(id) ??
+    undefined
   );
 }
 
@@ -33,9 +34,9 @@ export function querySession(db: Database, id: string): SessionRow | undefined {
 export function queryResumableSessions(
   db: Database,
   since: string,
-): Pick<SessionRow, "id" | "agent_session">[] {
+): Pick<AgentSessionRow, "id" | "agent_session">[] {
   return db
-    .query<Pick<SessionRow, "id" | "agent_session">, [string]>(
+    .query<Pick<AgentSessionRow, "id" | "agent_session">, [string]>(
       `SELECT id,agent_session FROM agent_sessions WHERE updated_at>=?
         AND (finished=0 OR finished_human_change_version>acknowledged)`,
     )
@@ -64,9 +65,9 @@ export function queryHasOpenSession(
 }
 
 /** The dashboard shows open reviews across working copies, most recently updated first. */
-export function queryActiveSessions(db: Database, since: string): SessionRow[] {
+export function queryActiveSessions(db: Database, since: string): AgentSessionRow[] {
   return db
-    .query<SessionRow, [string]>(
+    .query<AgentSessionRow, [string]>(
       "SELECT * FROM agent_sessions WHERE finished=0 AND updated_at>=? ORDER BY updated_at DESC",
     )
     .all(since);
