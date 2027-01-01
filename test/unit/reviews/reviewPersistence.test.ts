@@ -61,7 +61,7 @@ describe("reviewPersistence", () => {
     ).toEqual(["Revised", "Original"]);
   });
 
-  test("a failed new discussion edit creates neither identity nor threads", async () => {
+  test("a failed first edit leaves the review unsaved", async () => {
     // Given an unknown review scope
     // When an edit fails after changing its in-memory discussion
     await updateDiscussion(storage, "example/repo/1", (discussion) => {

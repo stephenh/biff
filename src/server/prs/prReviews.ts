@@ -8,8 +8,9 @@ import {
 } from "../stores/prReviewStore";
 
 /**
- * Import every page of GitHub reviews in the conversation's transaction.
- * Return false if Biff saved a newer receipt so the caller knows to refresh again.
+ * Save the complete list of GitHub reviews in the conversation's transaction.
+ * Biff marks missing reviews as deleted, so callers must supply every page.
+ * Return false if Biff saved a receipt at or after `startedAt` and the caller needs to refresh again.
  */
 export function importReviews(
   db: Database,
@@ -29,7 +30,7 @@ export function importReviews(
   return complete && deletionsComplete;
 }
 
-/** Record a review Biff submitted, stamped so an import that started earlier keeps it. */
+/** Record when Biff saved the submission so an earlier import can't overwrite or delete the review. */
 export function saveReviewReceipt(db: Database, pr: string, review: GitHubComment): void {
   writeReview(db, pr, review, Date.now());
 }
