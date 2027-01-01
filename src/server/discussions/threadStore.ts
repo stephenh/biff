@@ -338,6 +338,27 @@ export function queryGitHubMessageEvents(
     .all(pr);
 }
 
+/**
+ * The live messages by a coding agent or Claude in the review's Biff threads and AI threads.
+ *
+ * `thread` is the thread's `thread_key` once GitHub has the thread, such as `inline:<root ID>`, or
+ * its ID while it is private.
+ */
+export function queryAgentMessages(
+  db: Database,
+  review: ReviewId,
+): { id: string; thread: string }[] {
+  return db
+    .query<
+      { id: string; thread: string },
+      [string]
+    >(`SELECT m.id,COALESCE(t.thread_key,t.id) AS thread
+      FROM review_messages m JOIN review_threads t ON t.id=m.thread_id
+      WHERE t.review_id=? AND t.kind IN ('biff','insight') AND t.discarded=0
+      AND m.author='agent' AND m.remote_deleted_at IS NULL`)
+    .all(review);
+}
+
 /** Save a resolution GitHub acknowledged, stamped so an import that started earlier keeps it. */
 export function updateGitHubResolution(
   db: Database,

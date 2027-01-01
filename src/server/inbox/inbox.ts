@@ -1,5 +1,4 @@
 import { findOrCreateReview } from "../reviews/reviews";
-import { commentReadsByAlias } from "../discussions/commentReads";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { needsFollowUpDiff, parsePatchHunks } from "../progress/logicalHunks";
 import { beginHunkGeneration } from "../progress/hunkGenerations";
@@ -25,13 +24,9 @@ import type {
 import { isArchived } from "../../shared/inbox/inbox";
 import type { GitHubComment } from "../../shared/discussions/githubComments";
 import type { PullRequestSummary } from "../../shared/pullRequests/pullRequests";
-import {
-  commentReadKey,
-  conversationActivity,
-  relevantComments,
-} from "../../shared/discussions/commentActivity";
+import { conversationActivity } from "../../shared/discussions/commentActivity";
 import { autoReadComments } from "../discussions/commentReads";
-import { conversationEvents } from "../pullRequests/conversation";
+import { unreadThreadCount } from "../pullRequests/conversation";
 import { importConversation, saveReviewReceipt } from "../pullRequests/conversationImport";
 import {
   updateConversationStale,
@@ -507,8 +502,8 @@ export class Inbox {
    *
    * - `status` adds the reader's own state to GitHub's saved status: whether they approved or
    *   requested changes, whether GitHub asks them to review again after approving, and new changes.
-   * - `unreadThreads` counts threads with a reply or review the reader hasn't read. Only read
-   *   receipts decide that; see `relevantComments`.
+   * - `unreadThreads` counts threads with a GitHub message, or an agent's reply in Biff, that the reader
+   *   hasn't read. The PR stack shows the same count; see `unreadThreadCount`.
    * - `needsReview` holds for an open PR the reader wrote or whose review GitHub requests.
    * - `waitingOnAuthor` holds for an open PR that needs nothing from the reader, when their latest
    *   review handed it back to the author.
@@ -536,13 +531,13 @@ export class Inbox {
       updatedAt: row.updated_at,
       ...(row.created_at === null ? {} : { createdAt: row.created_at }),
     };
-    // Count threads with a relevant message the reader hasn't read; see `relevantComments`.
-    const commentReads = new Set(commentReadsByAlias(this.storage, id));
-    const unreadThreads = new Set(
-      relevantComments(conversationEvents(this.db, id), this.viewer, summary.author.login)
-        .filter((event) => !commentReads.has(commentReadKey(event)))
-        .map((event) => event.thread ?? event.key),
-    ).size;
+    const unreadThreads = unreadThreadCount(
+      this.db,
+      id,
+      this.viewer,
+      summary.author.login,
+      queryReviewByAlias(this.db, id)?.id,
+    );
     const tracked = queryTrackedPr(this.db, id);
     const state = row.state ?? "OPEN";
     const needsReview =

@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { Link } from "wouter";
 import type { PullRequestStatus, StackPosition } from "../../shared/pullRequests/pullRequests";
+import { UnreadThreadBadge } from "../discussions/UnreadThreadBadge";
 import { ModalHeader } from "../ui/ModalHeader";
 import { ProgressRing } from "../ui/ProgressRing";
 import { PullRequestStatusIndicators } from "./PullRequestStatusIndicators";
@@ -94,6 +95,7 @@ export function PullRequestStack(props: {
                 <span className="pr-stack-title">
                   #{pr.number} {pr.title}
                 </span>
+                <StackUnread count={pr.unreadThreads} />
               </Link>
               {open && (
                 <StackStatus
@@ -130,6 +132,17 @@ function StackProgress(props: { progress?: { reviewed: number; total: number } }
   );
 }
 
+/** Show how many of a stacked PR's threads have unread messages, or nothing when there are none. */
+function StackUnread(props: { count: number }) {
+  if (!props.count) return null;
+  const label = `${props.count} unread ${props.count === 1 ? "thread" : "threads"}`;
+  return (
+    <span className="pr-stack-unread" role="img" aria-label={label}>
+      <UnreadThreadBadge count={props.count} />
+    </span>
+  );
+}
+
 /**
  * One stack entry's status: the current PR reuses the page's status, and others load theirs while
  * the stack is open.
@@ -141,14 +154,17 @@ function StackStatus(props: {
   status?: PullRequestStatus;
 }) {
   const pr = { repo: props.repository, number: props.number };
-  // Neighbors read their saved status once while the stack is open; nothing saved yet shows no indicators.
-  const status = useResource<PullRequestStatus | undefined>(
+  // While the stack is open, poll each neighbor's saved status. When that status is missing or at
+  // least two minutes old, the server also refreshes the neighbor from GitHub. The refresh imports
+  // new replies, so the next `pr.stack` poll counts them. Until Biff saves a status, the row shows
+  // no indicators.
+  const status = useResource<PullRequestStatus>(
     props.current
       ? null
       : {
           key: `${reviewAlias(pr)}/status`,
           label: resourceLabel("Refresh PR status", pr),
-          load: async (signal) => (await trpc.pr.status.query({ pr }, { signal })).data,
+          cached: (signal, refresh) => trpc.pr.status.query({ pr, refresh }, { signal }),
         },
   );
   return (

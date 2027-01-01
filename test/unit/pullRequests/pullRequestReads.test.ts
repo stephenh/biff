@@ -573,6 +573,8 @@ function published(body: string): Conversation {
 function fixture() {
   return {
     overviewAndStatus,
+    openPullRequests: async () => [],
+    trackedPullRequests: async () => [],
     pullRequest: async (): Promise<PullRequest> => ({
       number: 1,
       title: "A saved PR",

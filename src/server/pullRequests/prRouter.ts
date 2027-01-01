@@ -1,4 +1,3 @@
-import { prStack } from "./prStack";
 import { type } from "arktype";
 import { parsePatchFiles } from "@pierre/diffs";
 import {
@@ -108,15 +107,20 @@ export const prRouter = router({
       return index === -1 ? null : commits.length - 1 - index;
     }),
 
-  /** Where this PR sits in its stack of open PRs, or null when it is not stacked. */
+  /**
+   * Where this PR sits in its stack, with each stacked PR's progress and unread threads, from SQLite.
+   *
+   * It's null when the PR isn't stacked. It has no `data` when the browser should keep showing its last
+   * stack; see `PullRequestReads.stack`. `refresh`, which Retry sends, also reads the repository's open PRs from GitHub
+   * in the background.
+   */
   stack: procedure
-    .input(type({ pr: PullRequestRef }))
-    .query((options): Promise<StackPosition | null> =>
-      prStack(
-        options.ctx.services.storage.db,
-        options.ctx.services.github,
+    .input(CachedPullRequestRead)
+    .query((options): CachedRead<StackPosition | null> =>
+      options.ctx.services.prReads.stack(
         options.input.pr.repo,
         options.input.pr.number,
+        options.input.refresh === true,
       ),
     ),
 

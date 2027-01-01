@@ -8,9 +8,16 @@ import type {
 import type { Storage } from "../database/storage";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { commentReadsByAlias } from "../discussions/commentReads";
-import { queryGitHubMessageEvents, queryGitHubMessages } from "../discussions/threadStore";
+import { queryCommentReads } from "../discussions/commentReadStore";
+import type { ReviewId } from "../../shared/reviews/reviews";
+import {
+  queryAgentMessages,
+  queryGitHubMessageEvents,
+  queryGitHubMessages,
+} from "../discussions/threadStore";
 import { queryAttachmentsByThread } from "../discussions/anchorStore";
 import { queryReviewComments, queryReviewEvents } from "./pullRequestStore";
+import { commentReadKey, relevantComments } from "../../shared/discussions/commentActivity";
 
 /**
  * The PR's saved conversation, rebuilt from its messages rather than from a stored copy.
@@ -81,4 +88,35 @@ export function conversationEvents(db: Database, pr: string): PullEvent[] {
     ...(message.thread_key ? { thread: message.thread_key } : {}),
   }));
   return [...events, ...queryReviewEvents(db, pr)];
+}
+
+/**
+ * How many of the PR's threads have unread messages. The inbox and the PR stack both show this count, and
+ * it matches the threads that the PR page marks unread.
+ *
+ * It counts unread GitHub messages that the reader needs to read (see `relevantComments`), and unread
+ * replies from a coding agent or Claude in Biff. A PR without a `review` has no saved messages or read
+ * receipts, so only its reviews on GitHub count.
+ */
+export function unreadThreadCount(
+  db: Database,
+  pr: string,
+  viewer: string,
+  author: string,
+  review?: ReviewId,
+): number {
+  const reads = new Set(review ? queryCommentReads(db, review) : []);
+  const unread = new Set<string>();
+  // The PR page shows each general comment and each review summary as its own thread, so count those
+  // by their own keys.
+  for (const event of relevantComments(conversationEvents(db, pr), viewer, author))
+    if (!reads.has(commentReadKey(event)))
+      unread.add(event.thread && event.thread !== "general" ? event.thread : event.key);
+
+  // An agent's message keeps its `local:` read key after publication; see `biffLineThread`. A
+  // published thread has the same key here as in the GitHub loop, so the set counts it once.
+  if (review)
+    for (const message of queryAgentMessages(db, review))
+      if (!reads.has(`local:${message.id}`)) unread.add(message.thread);
+  return unread.size;
 }

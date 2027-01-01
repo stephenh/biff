@@ -3,6 +3,7 @@ import type {
   PullRequest,
   PullRequestStatus,
   RefreshState,
+  StackPosition,
 } from "../../shared/pullRequests/pullRequests";
 import type { Conversation } from "../../shared/discussions/githubComments";
 import type { GitHubClient } from "../github/githubClient";
@@ -12,6 +13,7 @@ import { announceConversation, saveConversation } from "./conversationImport";
 import { readConversation } from "./conversation";
 import {
   queryHasPullRequest,
+  queryOpenPullRequests,
   queryPullRequestRow,
   queryPullRequestStatus,
   storeOverview,
@@ -31,6 +33,9 @@ import { invalidateSinceReview } from "../progress/sinceReview";
 import { queryReviewByAlias } from "../reviews/reviewStore";
 import { prAlias } from "../../shared/reviewAlias";
 import { errorMessage } from "../../shared/errors";
+import { forEachLimited } from "../daemon/commands";
+import type { TrackedPullRequest } from "../../shared/inbox/inbox";
+import { prStack } from "./prStack";
 
 /** Each cached PR read and the type it serves. */
 export interface CachedPrReads {
@@ -45,15 +50,23 @@ const interval = 120_000;
 /**
  * Answer a PR's overview, status and conversation from SQLite at once, and refresh them from
  * GitHub in the background. One refresh runs per PR, and the three reads share it.
+ *
+ * A PR refresh also refreshes the repository's open PRs, which the stack read shows, at most once every
+ * two minutes per repository.
  */
 export class PullRequestReads {
   private pending = new Map<string, Promise<void>>();
   private failures = new Map<string, { error: string; at: number }>();
+  /** When Biff last started to list each repository's open PRs, by `stackKey`. */
+  private listedAt = new Map<string, number>();
 
   constructor(
     private storage: Storage,
     private viewer: string,
-    private github: Pick<GitHubClient, "overviewAndStatus" | "conversation">,
+    private github: Pick<
+      GitHubClient,
+      "overviewAndStatus" | "conversation" | "openPullRequests" | "trackedPullRequests"
+    >,
     private threadSync: Pick<ThreadSync, "refresh">,
     private now: () => number = Date.now,
   ) {}
@@ -114,7 +127,34 @@ export class PullRequestReads {
   }
 
   /**
+   * The PR's stack, from SQLite, and the state of its refresh from GitHub. It never waits for GitHub.
+   *
+   * It doesn't start a refresh by itself; see `refresh`. Only the reader's Retry sends `force`.
+   */
+  stack(repo: string, number: number, force = false): CachedRead<StackPosition | null> {
+    const key = stackKey(repo);
+    if (force) this.refreshOpenPullRequests(repo);
+    const refreshing = this.pending.has(key);
+    const error = this.failures.get(key)?.error;
+    const stack = prStack(this.storage.db, this.viewer, repo, number);
+    // In two cases, leave out `data`, so the browser keeps showing the last stack it got:
+    // - `undefined`: this PR isn't open. I.e. it just merged, and the reader may still want to open the next
+    //   PR from its old stack.
+    // - `null`, which means "not stacked", but Biff is still listing the repository's open PRs, or failed to.
+    //   This PR may be stacked on one that Biff hasn't saved yet.
+    const keepLast = stack === undefined || (stack === null && (refreshing || error));
+    return {
+      ...(keepLast ? {} : { data: stack }),
+      // Biff doesn't save when it last listed the repository's PRs, so `updatedAt` is always null.
+      sync: { updatedAt: null, refreshing, ...(error ? { error } : {}) },
+    };
+  }
+
+  /**
    * Refresh the PR from GitHub in the background. A call while one runs joins it.
+   *
+   * It also refreshes the repository's open PRs, for the PR's stack, unless Biff did so in the last
+   * two minutes. The returned promise doesn't wait for that.
    *
    * A failure is saved as the PR's refresh error, which the next read reports.
    */
@@ -122,18 +162,83 @@ export class PullRequestReads {
     const alias = prAlias(repo, number);
     const existing = this.pending.get(alias);
     if (existing) return existing;
+    // The list is large, and the PRs in a stack share it, so read it at most once per interval.
+    if (this.now() - (this.listedAt.get(stackKey(repo)) ?? 0) >= interval)
+      this.refreshOpenPullRequests(repo);
     const task = this.storage
       .serialize(`github-read:${alias}`, () => this.fetch(repo, number))
       .catch((cause) => {
         // A PR Biff never saved, such as from a mistyped URL, keeps its error in memory instead.
         const error = errorMessage(cause);
         updateRefreshError(this.storage.db, alias, error, this.now());
-        this.failures.set(alias, { error, at: this.now() });
-        if (this.failures.size > 128) this.failures.delete(this.failures.keys().next().value!);
+        this.saveFailure(alias, error);
       })
       .finally(() => this.pending.delete(alias));
     this.pending.set(alias, task);
     return task;
+  }
+
+  /** Refresh the repository's open PRs in the background, unless a refresh is already running. */
+  private refreshOpenPullRequests(repo: string): void {
+    const key = stackKey(repo);
+    if (this.pending.has(key)) return;
+    this.listedAt.set(key, this.now());
+    const task = this.fetchOpenPullRequests(repo)
+      .then(() => void this.failures.delete(key))
+      .catch((cause) => this.saveFailure(key, errorMessage(cause)))
+      .finally(() => this.pending.delete(key));
+    this.pending.set(key, task);
+  }
+
+  /**
+   * Save the repository's open PRs, and the new state of each saved PR that has since closed or merged.
+   *
+   * The inbox's searches miss some stacked PRs, such as a teammate's draft.
+   */
+  private async fetchOpenPullRequests(repo: string): Promise<void> {
+    const db = this.storage.db;
+    const startedAt = this.now();
+    const open = await this.github.openPullRequests(repo);
+
+    // Biff saved these PRs as open, but GitHub's list no longer has them. Read each one to learn
+    // whether it merged or closed. `trackedPullRequests` fails the whole batch when GitHub can't show
+    // one PR, such as a deleted one, so request them separately.
+    const listed = new Set(open.map((pr) => pr.number));
+    const finished: TrackedPullRequest[] = [];
+    await forEachLimited(
+      queryOpenPullRequests(db, repo).filter((pr) => !listed.has(pr.number)),
+      3,
+      async (pr) => {
+        const alias = prAlias(repo, pr.number);
+        try {
+          finished.push(...(await this.github.trackedPullRequests([alias])));
+        } catch (error) {
+          console.warn(`Could not read ${alias}, which is no longer open:`, error);
+        }
+      },
+    );
+
+    // Save the open and finished PRs in one transaction. When a PR merges, GitHub can retarget its
+    // child to `main`. A read between two transactions would show the merged PR as open and unstacked.
+    await this.storage.serialize("review", async () =>
+      db.transaction(() => {
+        for (const pr of open) {
+          const alias = prAlias(repo, pr.number);
+          // Another refresh may have saved this PR since the list was requested. Keep the newer copy.
+          if ((queryPullRequestRow(db, alias)?.overview_refreshed_at_ms ?? 0) > startedAt) continue;
+          storeOverview(db, repo, pr, this.now());
+          saveLifecycle(this.storage, this.viewer, alias, { state: "OPEN" }, this.now());
+        }
+        for (const read of finished)
+          saveLifecycle(this.storage, this.viewer, prAlias(repo, read.pr.number), read, this.now());
+      })(),
+    );
+  }
+
+  /** Remember a failed refresh in memory, for at most 128 PRs and repositories. */
+  private saveFailure(key: string, error: string): void {
+    this.failures.set(key, { error, at: this.now() });
+    if (this.failures.size > 128) this.failures.delete(this.failures.keys().next().value!);
   }
 
   /** Wait for the refreshes that already started, before tests or shutdown close the database. */
@@ -210,4 +315,9 @@ export class PullRequestReads {
     for (const result of [overview, status, discussion])
       if (result.status === "rejected") throw result.reason;
   }
+}
+
+/** The key of a repository's open-PR refresh in `pending` and `failures`. */
+function stackKey(repo: string): string {
+  return `stack:${repo.toLowerCase()}`;
 }

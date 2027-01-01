@@ -858,6 +858,19 @@ describe("Inbox", () => {
     expect(inbox.list("authored").prs[0]!.unreadThreads).toEqual(2);
   });
 
+  test("counts each general comment as its own thread, as the PR page does", async () => {
+    // Given my PR with two general comments from a teammate
+    row.author.login = "me";
+    activity.events = [
+      { key: "general:1", thread: "general", actor: "reviewer", at: "", kind: "reply" },
+      { key: "general:2", thread: "general", actor: "reviewer", at: "", kind: "reply" },
+    ];
+    // When the inbox syncs the PR
+    await inbox.refresh("authored");
+    // Then both comments count
+    expect(inbox.list("authored").prs[0]!.unreadThreads).toEqual(2);
+  });
+
   test("thread acknowledgements through the public API update the dashboard", async () => {
     // Given my PR with one unread thread
     row.author.login = "me";
