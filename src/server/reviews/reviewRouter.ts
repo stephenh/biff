@@ -1,20 +1,20 @@
-import type { HunkHistory, SeenHunks } from "../../shared/progress/hunkHistory";
+import type { HunkHistory, SeenHunks } from "../../shared/reviews/logicalHunkObservations";
 import { type } from "arktype";
 import { TRPCError } from "@trpc/server";
 import type {
   FollowUp,
   FollowUpTarget as FollowUpTargetValue,
-} from "../../shared/progress/followUps";
-import { activeTimeSummary, recordActiveTime } from "../progress/activeTime";
-import { followUps } from "../progress/followUps";
-import { hunkApprovals } from "../progress/logicalHunks";
-import { reviewSource, saveApprovals, setFollowUp } from "../progress/reviewProgress";
-import { filePredecessors, historicalHunks, seeHunk, seenHunks } from "../progress/hunkHistory";
+} from "../../shared/reviews/followUps";
+import { activeTimeSummary, recordActiveTime } from "./reviewActiveTime";
+import { followUps } from "./followUps";
+import { hunkApprovals } from "./logicalHunks";
+import { reviewSource, saveApprovals, setFollowUp } from "./reviewProgress";
+import { filePredecessors, historicalHunks, seeHunk, seenHunks } from "./logicalHunkObservations";
 import { waitForReviewComparison, waitForReviewState } from "./reconciliationJobs";
-import { markCommentsRead } from "../discussions/commentReads";
+import { markCommentsRead } from "./reviewCommentReads";
 import { findOrCreateReview } from "./reviews";
 import type { ReviewIdentity } from "../../shared/reviews/reviews";
-import { reviewDiscussionRouter } from "../discussions/reviewDiscussionRouter";
+import { reviewDiscussionRouter } from "./reviewThreadRouter";
 import { reviewFileRouter } from "./reviewFileRouter";
 import { procedure, router } from "../trpc/init";
 import {
@@ -33,8 +33,8 @@ import {
   TextHunkIdentity,
   ReadKeys,
 } from "../trpc/schemas";
-import { summarizeActiveTime, type ActiveTimeSummary } from "../../shared/progress/activeTime";
-import type { ReviewedHunk } from "../../shared/progress/hunkProgress";
+import { summarizeActiveTime, type ActiveTimeSummary } from "../../shared/reviews/reviewActiveTime";
+import type { ReviewedHunk } from "../../shared/reviews/logicalHunks";
 
 /** One file's approval changes; a whole-file action sends each of its units. */
 const ApprovalChange = type({ identity: HunkIdentity, reviewed: "boolean" });

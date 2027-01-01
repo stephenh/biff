@@ -10,7 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { matchesShortcut, registerShortcuts } from "../app/shortcuts";
-import { prepareCommentAnchor } from "../discussions/commentOverlayStyle";
+import { prepareCommentAnchor } from "../reviews/commentOverlayStyle";
 import {
   viewerKeyCommand,
   viewerShortcutList,
@@ -72,13 +72,9 @@ import {
   type ScrollMode,
   type ViewerNavigation,
 } from "../navigation/viewerNavigation";
-import type { ReviewLine } from "../../shared/discussions/discussion";
-import {
-  syncLineComments,
-  type CommentSelection,
-  type LineThread,
-} from "../discussions/lineComments";
-import { LineThreadPicker } from "../discussions/LineThreadPicker";
+import type { ReviewLine } from "../../shared/reviews/reviewThreads";
+import { syncLineComments, type CommentSelection, type LineThread } from "../reviews/lineComments";
+import { LineThreadPicker } from "../reviews/LineThreadPicker";
 import { CollapseDeletedContext } from "../app/Settings";
 import { FileRail } from "../navigation/FileRail";
 import { prepareFileSlide, type FileSlide } from "./fileSlide";
@@ -86,27 +82,27 @@ import { highlightMovedLines } from "./movedLines";
 import { collapsedDeletionCSS, DiffSurface, semanticDividerCSS } from "./DiffSurface";
 import { useStableCallback, useTouchInput } from "../ui/reactHooks";
 import { importGroups, importGroupId } from "../folds/importFolds";
-import { useHunkProgress } from "../progress/useHunkProgress";
-import { useApprovalEdits } from "../progress/useApprovalEdits";
+import { useLogicalHunks } from "../reviews/useLogicalHunks";
+import { useApprovalEdits } from "../reviews/useApprovalEdits";
 import { viewerProgress } from "./viewerProgress";
 import { reviewedHighlights, syncReviewedHighlightsInDOM } from "./reviewedHighlights";
 import { approvalCSS, syncApprovalEditsInDOM } from "./approvalHighlights";
-import { useReconciliation } from "../progress/useReconciliation";
+import { useReconciliation } from "../reviews/useReconciliation";
 import { isImportOnly } from "../../shared/diffs/hunkIdentity";
 import { SearchOverlay } from "../search/SearchOverlay";
 import { FilePicker } from "../navigation/FilePicker";
 import { FileSearch, useFileSearch } from "../search/FileSearch";
 import { paintFileSearch, type FileSearchMatch } from "../search/fileSearchMatches";
-import { useFollowUps } from "../progress/useFollowUps";
-import { followUpKey, type FollowUp } from "../../shared/progress/followUps";
-import { placeFollowUps } from "../progress/FollowUpList";
-import { FollowUpList } from "../progress/FollowUpList";
-import { isAutoReviewedFile } from "../../shared/progress/hunkProgress";
+import { useFollowUps } from "../reviews/useFollowUps";
+import { followUpKey, type FollowUp } from "../../shared/reviews/followUps";
+import { placeFollowUps } from "../reviews/FollowUpList";
+import { FollowUpList } from "../reviews/FollowUpList";
+import { isAutoReviewedFile } from "../../shared/reviews/logicalHunks";
 import { useActivity } from "../resources/activity";
 import { activityKeys } from "../resources/activityKeys";
-import { ReviewProgress, ReviewProgressTarget } from "../progress/ReviewProgress";
+import { ReviewProgress, ReviewProgressTarget } from "../reviews/ReviewProgress";
 import { ProgressRing } from "../ui/ProgressRing";
-import { FileComments } from "../discussions/FileComments";
+import { FileComments } from "../reviews/FileComments";
 import { fileRouteNames } from "../navigation/fileRoute";
 import { useDiffEditing, type DiffEditingProps } from "./useDiffEditing";
 import { canEditDiff } from "./fullSourceDiff";
@@ -118,8 +114,8 @@ import { useCursorScroll } from "./useCursorScroll";
 import { useTouchCursor } from "./useTouchCursor";
 import { TouchControls } from "./TouchControls";
 import { HistoricalDiff } from "./HistoricalDiff";
-import { useHunkHistory } from "../progress/useHunkHistory";
-import { useSinceReview } from "../pullRequests/useSinceReview";
+import { useLogicalHunkObservations } from "../reviews/useLogicalHunkObservations";
+import { useSinceReview } from "../prs/useSinceReview";
 import { useReviewSymbols, type ReviewSymbolSource } from "../symbols/useReviewSymbols";
 import { SymbolPicker } from "../symbols/SymbolPicker";
 import { TestPicker } from "../symbols/TestPicker";
@@ -206,7 +202,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     props.comparisonBase ?? null,
     files[index]?.name ?? "",
   );
-  const progress = useHunkProgress(files, props.review, props.progressHead);
+  const progress = useLogicalHunks(files, props.review, props.progressHead);
   const collapseOld = useContext(CollapseDeletedContext);
   const [frozen, setFrozen] = useState<FrozenLocation>();
   const [historical, setHistorical] = useState<{
@@ -214,7 +210,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     location?: ReviewLine;
     request: number;
   }>();
-  const history = useHunkHistory(
+  const history = useLogicalHunkObservations(
     props.historical ? props.review : undefined,
     props.progressHead,
     props.comparisonBase ?? "",
