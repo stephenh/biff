@@ -333,6 +333,86 @@ test.describe("Pending reviews", () => {
     );
   });
 
+  test("edits after reload advance the restored version even when the clock moves backward", async ({
+    page,
+    biff,
+  }) => {
+    // Given the browser restores a draft saved locally when its clock was ahead
+    await createPullRequest(biff);
+    const pendingVersion = Date.now() + 60_000;
+    await page.addInitScript(
+      (pendingVersion) =>
+        localStorage.setItem(
+          "biff:review-current:example/project/12",
+          JSON.stringify({
+            commitId: "a".repeat(40),
+            body: "Restored",
+            comments: [],
+            pendingVersion,
+          }),
+        ),
+      pendingVersion,
+    );
+    await page.goto("/pr/example/project/12");
+    await expect.poll(() => savedSummary(biff)).toBe("Restored");
+    // When the reader edits the restored draft
+    await page.locator(".pr-title-button").click();
+    const saved = page.waitForResponse(/\/pr\.savePendingReview$/);
+    await page.getByLabel("Review summary", { exact: true }).fill("Next edit");
+    await saved;
+    // Then the server accepts the edit at a higher version
+    expect(await biff.api.pr.pendingReview.query({ pr })).toMatchObject({
+      body: "Next edit",
+      version: pendingVersion + 1,
+    });
+  });
+
+  test("edits advance the server version when the browser clock is behind", async ({
+    page,
+    biff,
+  }) => {
+    // Given only the server has a draft and its version is ahead of the browser clock
+    await createPullRequest(biff);
+    const version = Date.now() + 60_000;
+    await biff.api.pr.savePendingReview.mutate({
+      pr,
+      commitId: head,
+      body: "Confirmed",
+      comments: [],
+      version,
+    });
+    await page.goto("/pr/example/project/12");
+    await page.locator(".pr-title-button").click();
+    const summary = page.getByLabel("Review summary", { exact: true });
+    await expect(summary).toHaveValue("Confirmed");
+    // When the reader edits the confirmed summary
+    const saved = page.waitForResponse(/\/pr\.savePendingReview$/);
+    await summary.fill("Next edit");
+    await saved;
+    // Then the server accepts the new wording at the next version
+    expect(await biff.api.pr.pendingReview.query({ pr })).toMatchObject({
+      body: "Next edit",
+      version: version + 1,
+    });
+  });
+
+  test("an unsaved copy without a pending version gets a fresh version", async ({ page, biff }) => {
+    // Given an older client stored unsaved text alongside the last confirmed version
+    await createPullRequest(biff);
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "biff:review-current:example/project/12",
+        JSON.stringify({ commitId: "a".repeat(40), body: "Unsaved", comments: [], version: 7 }),
+      ),
+    );
+    // When the browser saves that copy on load
+    const saved = page.waitForResponse(/\/pr\.savePendingReview$/);
+    await page.goto("/pr/example/project/12");
+    await saved;
+    // Then the server receives a newer edit
+    expect((await biff.api.pr.pendingReview.query({ pr })).version).toBeGreaterThan(7);
+  });
+
   test("a saved browser copy from the previous release does not replace the server's draft", async ({
     page,
     biff,

@@ -75,6 +75,7 @@ export const pendingReviewRouter = {
       type({
         pr: PullRequestRef,
         ...ReviewContent,
+        "version?": "number.integer >= 0",
         event: "'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'",
         ...SubmissionId,
       }),
@@ -82,6 +83,7 @@ export const pendingReviewRouter = {
     .mutation((options): Promise<GitHubComment> => {
       const input = options.input;
       const submission: ReviewSubmission = {
+        version: input.version,
         event: input.event,
         body: input.body,
         commitId: input.commitId,

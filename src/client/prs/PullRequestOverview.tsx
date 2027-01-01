@@ -68,6 +68,7 @@ export function PullRequestOverview(props: {
         comments: included,
       });
       const submission = await submissionId(alias, sent);
+      sent.version = submission.version;
       // One Activity entry per PR: a new submission replaces an earlier failed one, so that
       // failure's Retry cannot publish words the reader has since changed.
       backgroundWrite({
@@ -77,7 +78,7 @@ export function PullRequestOverview(props: {
         send: async () => {
           await props.pendingReview.publish(sent, submission.id);
           try {
-            if (localStorage.getItem(submission.key) === submission.id)
+            if (localStorage.getItem(submission.key) === submission.saved)
               localStorage.removeItem(submission.key);
           } catch {
             // GitHub accepted the review. A browser cleanup failure must not offer Retry.
@@ -235,13 +236,13 @@ export function PullRequestOverview(props: {
 }
 
 /**
- * Reuse the saved ID when the review action, summary, comment IDs and text match.
- * After a lost response, the server can then recover the original publication.
+ * Reuse the ID and original edit version when the review action, summary, comment IDs and text match.
+ * A retry after reload can then recover the publication without clearing a newer identical draft.
  */
 async function submissionId(
   alias: string,
   content: ReviewSubmission,
-): Promise<{ id: string; key: string }> {
+): Promise<{ id: string; key: string; saved: string; version?: number }> {
   const bytes = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(
@@ -257,8 +258,9 @@ async function submissionId(
   );
   const key = `biff:review-submission:${alias}:${hash}`;
   const existing = localStorage.getItem(key);
-  if (existing) return { id: existing, key };
-  const id = crypto.randomUUID();
-  localStorage.setItem(key, id);
-  return { id, key };
+  // Older clients stored just the UUID. Keep it so a lost response cannot cause a second post.
+  const saved = existing ?? `${crypto.randomUUID()}:${content.version ?? 0}`;
+  if (!existing) localStorage.setItem(key, saved);
+  const [id, version] = saved.split(":");
+  return { id, key, saved, version: version === undefined ? content.version : Number(version) };
 }

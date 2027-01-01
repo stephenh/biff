@@ -29,11 +29,19 @@ export function upsertPendingReview(db: Database, review: ReviewId, state: Pendi
   );
 }
 
-/** Clear the summary if it still holds `sent`, keeping text typed since. */
-export function updateSentSummaryCleared(db: Database, review: ReviewId, sent: string): void {
+/**
+ * Clear the summary only if its text and version match. Another tab can save the same words.
+ * Advance the version so a delayed retry of the last save cannot restore the summary.
+ */
+export function updateSentSummaryCleared(
+  db: Database,
+  review: ReviewId,
+  sent: string,
+  version: number,
+): void {
   db.query(
-    "UPDATE pending_reviews SET body=CASE WHEN body=? THEN '' ELSE body END WHERE review_id=?",
-  ).run(sent, review);
+    "UPDATE pending_reviews SET body='',version=version+1 WHERE review_id=? AND body=? AND version=?",
+  ).run(review, sent, version);
 }
 
 /** Move the pending review from the PR's review to the local review. */

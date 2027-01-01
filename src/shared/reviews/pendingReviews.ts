@@ -19,6 +19,8 @@ export interface PendingReview {
   currentBase?: string;
 }
 export interface ReviewSubmission {
+  /** The original draft's edit version. Older clients omit it and retries keep it. */
+  version?: number;
   event: "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
   body: string;
   commitId: string;

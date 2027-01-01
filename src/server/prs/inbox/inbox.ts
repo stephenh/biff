@@ -174,19 +174,20 @@ export class Inbox {
   }
 
   /**
-   * Save GitHub's receipt for a review Biff submitted.
+   * Save GitHub's receipt for a submitted review. Return false if Biff has no PR row yet.
    *
    * Approvers and the answered request follow from the stamped review row. GitHub's review decision
    * is not guessed; the caller refreshes the PR for it. The receipt omits inline comment IDs, so
    * the next sync reads the whole conversation even if GitHub's `updatedAt` hasn't moved.
    */
-  recordReview(id: string, review: GitHubComment, seen?: NewChangesVersion): void {
-    if (!queryPullRequestRow(this.db, id)) return;
-    this.db.transaction(() => {
+  recordReview(id: string, review: GitHubComment, seen?: NewChangesVersion): boolean {
+    return this.db.transaction(() => {
+      if (!queryPullRequestRow(this.db, id)) return false;
       saveReviewReceipt(this.db, id, review);
       insertUserStateIfMissing(this.db, id);
       followLatestReview(this.db, id, this.viewer, seen, review.id);
       updateConversationStale(this.db, id);
+      return true;
     })();
   }
 
