@@ -3,7 +3,7 @@ import { useActivity } from "./activity";
 import { activityKeys } from "./activityKeys";
 import { backgroundWrite } from "./backgroundWrite";
 import type { CachedRead, RefreshState } from "../../shared/pullRequests/pullRequests";
-import type { ReviewRef } from "../../server/trpc/refs";
+import type { ReviewRef } from "../../shared/reviews/reviews";
 import { errorMessage } from "../../shared/errors";
 import { onReviewEvent } from "./resourceEvents";
 

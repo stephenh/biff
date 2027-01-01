@@ -4,7 +4,7 @@ import type {
   PullRequestStatus,
   PullRequestSummary,
 } from "../../shared/pullRequests/pullRequests";
-import { prAlias } from "../../shared/reviewAlias";
+import { prAlias } from "../../shared/reviews/reviewAliases";
 import { queryLatestDecisions } from "./prReviewStore";
 
 /** A saved PR: GitHub's summary, the cached reads, and when each was last refreshed and for whom. */

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { PullRequestRef } from "../../server/trpc/refs";
+import type { PullRequestRef } from "../../shared/reviews/reviews";
 import type { PullRequestDiff } from "../../shared/pullRequests/pullRequests";
 import { CommentOverlay } from "./CommentOverlay";
 import { GitHubCommentThread } from "./GitHubCommentThread";

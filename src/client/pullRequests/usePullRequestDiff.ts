@@ -1,7 +1,7 @@
 import type { FileDiffContentsLoader } from "@pierre/diffs";
-import type { PullRequestRef } from "../../server/trpc/refs";
+import type { PullRequestRef } from "../../shared/reviews/reviews";
 import type { PullRequestDiff } from "../../shared/pullRequests/pullRequests";
-import { reviewAlias } from "../../shared/reviewAlias";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { resourceLabel, useResource } from "../resources/resource";
 import { trpc } from "../resources/trpc";
 

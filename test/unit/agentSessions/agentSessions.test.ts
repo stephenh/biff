@@ -14,7 +14,7 @@ import {
 } from "../../../src/server/discussions/discussionActions";
 import { commitReview } from "../../../src/server/reviews/reviews";
 import { readSnapshot } from "../../../src/server/reviews/reviewSnapshots";
-import { reviewAlias } from "../../../src/shared/reviewAlias";
+import { reviewAlias } from "../../../src/shared/reviews/reviewAliases";
 import type { LocalSnapshot } from "../../../src/shared/workingCopies/workingCopies";
 import type { ReviewThread } from "../../../src/shared/discussions/discussion";
 import type { AgentSession } from "../../../src/shared/agentSession";

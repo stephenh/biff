@@ -5,7 +5,7 @@ import {
   type ReviewLine,
   type ReviewMessage,
 } from "../../shared/discussions/discussion";
-import type { PullRequestRef } from "../../server/trpc/refs";
+import type { PullRequestRef } from "../../shared/reviews/reviews";
 import { usePendingReview } from "../discussions/usePendingReview";
 
 export interface InsightControls {

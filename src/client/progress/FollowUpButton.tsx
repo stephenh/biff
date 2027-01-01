@@ -1,4 +1,4 @@
-import type { ReviewRef } from "../../server/trpc/refs";
+import type { ReviewRef } from "../../shared/reviews/reviews";
 import { useFollowUps } from "./useFollowUps";
 
 /**

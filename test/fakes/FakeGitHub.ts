@@ -21,7 +21,7 @@ import type {
   PullRequestRead,
   TrackedPullRequest,
 } from "../../src/shared/inbox/inbox";
-import { parsePrAlias, prAlias } from "../../src/shared/reviewAlias";
+import { parsePrAlias, prAlias } from "../../src/shared/reviews/reviewAliases";
 import type {
   Commit,
   FailedCheck,

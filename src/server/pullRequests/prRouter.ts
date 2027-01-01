@@ -28,7 +28,7 @@ import type {
 } from "../../shared/pullRequests/pullRequests";
 import type { Conversation } from "../../shared/discussions/githubComments";
 import type { SinceReview } from "../../shared/progress/sinceReview";
-import { prAlias, reviewAlias } from "../../shared/reviewAlias";
+import { prAlias, reviewAlias } from "../../shared/reviews/reviewAliases";
 
 /**
  * A PR whose saved data the browser polls.

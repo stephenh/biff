@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
-import { githubPullRequest } from "../../shared/reviewAlias";
+import { githubPullRequest } from "../../shared/reviews/reviewAliases";
 import { useActivity } from "../resources/activity";
 import { trpc } from "../resources/trpc";
 

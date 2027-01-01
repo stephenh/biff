@@ -1,5 +1,4 @@
-/** A PR, or a local review in a registered working copy, as procedures and the browser name them. */
-export type AliasedReview = { repo: string; number: number } | { workingCopy: string; id: string };
+import type { PullRequestRef, ReviewRef } from "./reviews";
 
 /**
  * The alias that names a review: `owner/name/12` for a PR, or `jj/<workingCopy>/<review>` for a local review.
@@ -10,7 +9,7 @@ export type AliasedReview = { repo: string; number: number } | { workingCopy: st
  * GitHub repository names are case-insensitive, so `Acme/App/12` and `acme/app/12` are the same PR
  * and have the same alias.
  */
-export function reviewAlias(review: AliasedReview): string {
+export function reviewAlias(review: ReviewRef): string {
   return "repo" in review
     ? prAlias(review.repo, review.number)
     : `jj/${review.workingCopy}/${review.id}`;
@@ -22,7 +21,7 @@ export function prAlias(repo: string, number: number): string {
 }
 
 /** Accept GitHub PR links, including links copied from the Files changed tab or a comment. */
-export function githubPullRequest(url: string) {
+export function githubPullRequest(url: string): PullRequestRef | undefined {
   const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)(?:[/?#].*)?$/.exec(
     url.trim(),
   );
@@ -37,7 +36,7 @@ export function githubPullRequest(url: string) {
  *
  * I.e. `acme/app/12` is `{ repo: "acme/app", number: 12 }`.
  */
-export function parsePrAlias(alias: string): { repo: string; number: number } {
+export function parsePrAlias(alias: string): PullRequestRef {
   const slash = alias.lastIndexOf("/");
   return { repo: alias.slice(0, slash), number: Number(alias.slice(slash + 1)) };
 }

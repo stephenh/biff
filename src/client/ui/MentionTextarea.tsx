@@ -11,8 +11,8 @@ import type { MentionUser } from "../../shared/pullRequests/pullRequests";
 import { useResource, resourceLabel } from "../resources/resource";
 import { activityKeys } from "../resources/activityKeys";
 import { completeMention, mentionAtCaret } from "./mentions";
-import type { PullRequestRef } from "../../server/trpc/refs";
-import { reviewAlias } from "../../shared/reviewAlias";
+import type { PullRequestRef } from "../../shared/reviews/reviews";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { trpc } from "../resources/trpc";
 
 interface Props {

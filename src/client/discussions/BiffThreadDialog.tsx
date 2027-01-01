@@ -5,7 +5,7 @@ import {
   type ReviewThread,
 } from "../../shared/discussions/discussion";
 import { InsightActions, InsightDraft, type InsightControls } from "../insights/InsightActions";
-import type { ReviewRef } from "../../server/trpc/refs";
+import type { ReviewRef } from "../../shared/reviews/reviews";
 import {
   comparisonKey,
   type CommentSelection,
@@ -14,7 +14,7 @@ import {
 } from "./lineComments";
 import type { useCommentReads } from "./useCommentReads";
 import { activityKeys } from "../resources/activityKeys";
-import { reviewAlias } from "../../shared/reviewAlias";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import { CommentFrame } from "./CommentFrame";
 import { CommentBadge, CommentHeader } from "./CommentHeader";

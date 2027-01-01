@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { PullRequest } from "../../shared/pullRequests/pullRequests";
 import type { PendingComment } from "../../shared/discussions/pendingReview";
-import type { PullRequestRef } from "../../server/trpc/refs";
+import type { PullRequestRef } from "../../shared/reviews/reviews";
 import type { CommentSelection, LineThread } from "./lineComments";
 import { pendingThreadId } from "./githubCommentThreads";
 import type { LocalDiscussion } from "./LocalDiscussion";

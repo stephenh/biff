@@ -1,7 +1,7 @@
-import type { PullRequestRef } from "../../server/trpc/refs";
+import type { PullRequestRef } from "../../shared/reviews/reviews";
 import type { PendingReview } from "../../shared/discussions/pendingReview";
 import type { PullRequest } from "../../shared/pullRequests/pullRequests";
-import { reviewAlias } from "../../shared/reviewAlias";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { activities, hasUnsavedWrites, useActivityEntries } from "../resources/activity";
 import { resourceLabel, useResource } from "../resources/resource";
 import { trpc } from "../resources/trpc";

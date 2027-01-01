@@ -10,8 +10,8 @@ import {
 } from "../../shared/diffs/hunkIdentity";
 import { useResource, resourceLabel } from "../resources/resource";
 import { notifyResource, useResourceEvents } from "../resources/resourceEvents";
-import type { ReviewRef } from "../../server/trpc/refs";
-import { reviewAlias } from "../../shared/reviewAlias";
+import type { ReviewRef } from "../../shared/reviews/reviews";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { trpc } from "../resources/trpc";
 
 export interface HunkProgress {

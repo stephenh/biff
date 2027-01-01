@@ -1,7 +1,7 @@
 import type { AgentTurn } from "../agentSessions/agentRuns";
 import type { ReviewLine, ReviewThread } from "../../shared/discussions/discussion";
 import type { PullRequest } from "../../shared/pullRequests/pullRequests";
-import { reviewAlias } from "../../shared/reviewAlias";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { askClaude } from "../agentSessions/claudeCode";
 import { runCommand } from "../daemon/commands";
 import type { Services } from "../daemon/services";

@@ -2,7 +2,10 @@ import { refreshConversation } from "../pullRequests/conversationImport";
 import type { HunkHistory, SeenHunks } from "../../shared/progress/hunkHistory";
 import { type } from "arktype";
 import { TRPCError } from "@trpc/server";
-import type { FollowUp } from "../../shared/progress/followUps";
+import type {
+  FollowUp,
+  FollowUpTarget as FollowUpTargetValue,
+} from "../../shared/progress/followUps";
 import { activeTimeSummary, recordActiveTime } from "../progress/activeTime";
 import { readDiscussion } from "../discussions/discussionThreads";
 import { followUpHunk, followUps, followUpThread } from "../progress/followUps";
@@ -18,7 +21,11 @@ import {
 } from "./reconciliationJobs";
 import { markCommentsRead } from "../discussions/commentReads";
 import { findOrCreateReview } from "./reviews";
-import type { ReviewId, ReviewIdentity } from "../../shared/reviews/reviews";
+import type {
+  ReviewId,
+  ReviewIdentity,
+  ReviewRef as ReviewRefValue,
+} from "../../shared/reviews/reviews";
 import { reviewDiscussionRouter } from "../discussions/reviewDiscussionRouter";
 import { reviewFileRouter } from "./reviewFileRouter";
 import { procedure, router } from "../trpc/init";
@@ -41,18 +48,19 @@ import {
 import type { ApiContext } from "../trpc/init";
 import { summarizeActiveTime, type ActiveTimeSummary } from "../../shared/progress/activeTime";
 import type { ReviewedHunk } from "../../shared/progress/hunkProgress";
-import { reviewAlias } from "../../shared/reviewAlias";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 
 /** One file's approval changes; a whole-file action sends each of its units. */
 const ApprovalChange = type({ identity: HunkIdentity, reviewed: "boolean" });
 
-/** A follow-up flag on one hunk at a head, or on one local or GitHub thread. */
-const FollowUpTarget = type({
-  type: "'hunk'",
-  identity: TextHunkIdentity,
-  head: /^[a-f0-9]{40,64}$/,
-}).or({ type: "'thread'", id: /^(?:local:[a-f0-9-]{36}|github:\d+)$/ });
-export type FollowUpTarget = typeof FollowUpTarget.infer;
+/** Accept a text hunk at a commit or a local or GitHub thread ID. */
+const FollowUpTarget = type.declare<FollowUpTargetValue>().type(
+  type({
+    type: "'hunk'",
+    identity: TextHunkIdentity,
+    head: /^[a-f0-9]{40,64}$/,
+  }).or({ type: "'thread'", id: /^(?:local:[a-f0-9-]{36}|github:\d+)$/ }),
+);
 
 /** Procedures that work for both GitHub PRs and local working-copy reviews. */
 export const reviewRouter = router({
@@ -277,7 +285,7 @@ export const reviewRouter = router({
  */
 async function threadFollowUp(
   ctx: ApiContext,
-  ref: ReviewRef,
+  ref: ReviewRefValue,
   alias: string,
   id: string,
 ): Promise<Extract<FollowUp, { type: "thread" }>> {
@@ -329,7 +337,7 @@ async function threadFollowUp(
  */
 async function pushFileViewed(
   ctx: ApiContext,
-  ref: ReviewRef,
+  ref: ReviewRefValue,
   reviewId: ReviewId,
   changes: { identity: { path: string }; reviewed: boolean }[],
   head: string,
@@ -352,6 +360,6 @@ async function pushFileViewed(
 }
 
 /** Which side's presence a review's follow-ups use: a local review's working copy, or the PR's head. */
-function reviewSource(ref: ReviewRef): "local" | "pr" {
+function reviewSource(ref: ReviewRefValue): "local" | "pr" {
   return "repo" in ref ? "pr" : "local";
 }

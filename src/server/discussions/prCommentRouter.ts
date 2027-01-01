@@ -11,7 +11,7 @@ import { refreshConversation, saveCommentReceipt } from "../pullRequests/convers
 import { updateGitHubCommentResolved } from "../stores/reviewMessageStore";
 import { procedure } from "../trpc/init";
 import { PullRequestRef } from "../trpc/refs";
-import { reviewAlias } from "../../shared/reviewAlias";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import {
   CommentText,
   CommitSha,

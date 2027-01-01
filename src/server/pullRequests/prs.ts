@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { PullRequest, PullRequestSummary } from "../../shared/pullRequests/pullRequests";
-import { prAlias } from "../../shared/reviewAlias";
+import { prAlias } from "../../shared/reviews/reviewAliases";
 import { insertRepository } from "../stores/repositoryStore";
 import { queryPullRequestRow, upsertSummary, updateOverview } from "../stores/prStore";
 

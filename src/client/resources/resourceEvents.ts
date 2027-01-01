@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { Discussion } from "../../shared/discussions/discussion";
 import type { AgentSession } from "../../shared/agentSession";
-import type { ReviewRef } from "../../server/trpc/refs";
+import type { ReviewRef } from "../../shared/reviews/reviews";
 import { trpc } from "./trpc";
 
 const sender = crypto.randomUUID();

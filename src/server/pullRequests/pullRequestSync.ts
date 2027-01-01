@@ -7,7 +7,7 @@ import type {
 } from "../../shared/pullRequests/pullRequests";
 import { conversationActivity } from "../../shared/discussions/commentActivity";
 import { errorMessage } from "../../shared/errors";
-import { prAlias } from "../../shared/reviewAlias";
+import { prAlias } from "../../shared/reviews/reviewAliases";
 import { forEachLimited } from "../daemon/commands";
 import type { Storage } from "../database/storage";
 import { autoReadComments } from "../discussions/commentReads";

@@ -5,8 +5,8 @@ import type {
   PendingReview,
   ReviewSubmission,
 } from "../../shared/discussions/pendingReview";
-import type { PullRequestRef } from "../../server/trpc/refs";
-import { reviewAlias } from "../../shared/reviewAlias";
+import type { PullRequestRef } from "../../shared/reviews/reviews";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { trpc } from "../resources/trpc";
 import { activityKeys } from "../resources/activityKeys";
 import { activities, useActivity, useActivityEntries } from "../resources/activity";

@@ -6,7 +6,7 @@ import { ModalHeader } from "../ui/ModalHeader";
 import { ProgressRing } from "../ui/ProgressRing";
 import { PullRequestStatusIndicators } from "./PullRequestStatusIndicators";
 import { useResource, resourceLabel } from "../resources/resource";
-import { reviewAlias } from "../../shared/reviewAlias";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { matchesShortcut, type Shortcut } from "../app/shortcuts";
 import { trpc } from "../resources/trpc";
 

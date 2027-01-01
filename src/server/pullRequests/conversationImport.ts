@@ -17,7 +17,7 @@ import { notifyDiscussion } from "../discussions/discussionThreads";
 import { clearPublishedComments } from "../discussions/pendingReviews";
 import { invalidateSinceReview } from "../progress/sinceReview";
 import { findOrCreateReview, insertReviewIfMissing, newReviewId } from "../reviews/reviews";
-import { prAlias } from "../../shared/reviewAlias";
+import { prAlias } from "../../shared/reviews/reviewAliases";
 import {
   updateInlineMessageClaimed,
   queryGitHubMessageStamps,

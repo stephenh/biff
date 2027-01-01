@@ -1,7 +1,7 @@
 import type { ActiveTimeSegment } from "../../shared/progress/activeTime";
 import { notifyResource } from "../resources/resourceEvents";
-import type { ReviewRef } from "../../server/trpc/refs";
-import { reviewAlias } from "../../shared/reviewAlias";
+import type { ReviewRef } from "../../shared/reviews/reviews";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { trpcKeepalive } from "../resources/trpc";
 import { isJsonObject, readJson } from "../resources/browserStorage";
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { InboxAction, InboxPR, PersonalState } from "../../shared/inbox/inbox";
-import type { PullRequestRef } from "../../server/trpc/refs";
+import type { PullRequestRef } from "../../shared/reviews/reviews";
 import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import type { useInbox } from "./useInbox";

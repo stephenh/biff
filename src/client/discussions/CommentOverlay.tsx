@@ -11,8 +11,8 @@ import { ResolutionButton } from "./ThreadResolution";
 import type { useCommentReads } from "./useCommentReads";
 import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
-import type { PullRequestRef } from "../../server/trpc/refs";
-import { reviewAlias } from "../../shared/reviewAlias";
+import type { PullRequestRef } from "../../shared/reviews/reviews";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { trpc } from "../resources/trpc";
 
 interface Props {

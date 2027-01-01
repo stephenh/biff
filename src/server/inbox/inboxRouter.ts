@@ -2,7 +2,7 @@ import { type } from "arktype";
 import { procedure, router } from "../trpc/init";
 import { PullRequestRef } from "../trpc/refs";
 import type { InboxPR, InboxList, InboxStatus, PersonalState } from "../../shared/inbox/inbox";
-import { reviewAlias } from "../../shared/reviewAlias";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 
 /** The PR after a triage command, and its personal state before, which Undo restores. */
 type TriageReceipt = { item?: InboxPR; previous: PersonalState };

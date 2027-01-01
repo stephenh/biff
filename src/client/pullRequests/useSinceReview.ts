@@ -1,7 +1,7 @@
 import { useEffect } from "react";
-import type { ReviewRef } from "../../server/trpc/refs";
+import type { ReviewRef } from "../../shared/reviews/reviews";
 import type { SinceReview } from "../../shared/progress/sinceReview";
-import { reviewAlias } from "../../shared/reviewAlias";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { resourceLabel, useResource } from "../resources/resource";
 import { trpc } from "../resources/trpc";
 import { onReviewEvent } from "../resources/resourceEvents";

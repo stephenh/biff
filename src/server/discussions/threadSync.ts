@@ -27,7 +27,7 @@ import type { FileSources } from "../pullRequests/fileSources";
 import type { Storage } from "../database/storage";
 import { classifyPrHunks, needsPrHunks } from "../progress/recordPrHunks";
 import { reviewReconciliation } from "../reviews/reconciliationJobs";
-import { prAlias } from "../../shared/reviewAlias";
+import { prAlias } from "../../shared/reviews/reviewAliases";
 import { errorMessage } from "../../shared/errors";
 
 /** Move Biff attachments independently of GitHub's immutable publication coordinates. */

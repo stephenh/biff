@@ -1,6 +1,11 @@
 import type { HunkIdentity } from "../diffs/hunkIdentity";
 import type { ReviewLine } from "../discussions/discussion";
 
+/** Identifies the hunk at a specific head or the thread where a write sets or clears a follow-up flag. */
+export type FollowUpTarget =
+  | { type: "hunk"; identity: HunkIdentity; head: string }
+  | { type: "thread"; id: string };
+
 export interface HunkFollowUp extends HunkIdentity {
   type: "hunk";
   head: string;

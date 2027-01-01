@@ -28,7 +28,7 @@ import {
   type CommentHunks,
 } from "../../shared/discussions/commentHunks";
 import { sessionCutoff, type AgentSession, type SessionSummary } from "../../shared/agentSession";
-import { reviewAlias } from "../../shared/reviewAlias";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import {
   deleteSessionsBefore,
   insertSession,

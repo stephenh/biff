@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "r
 import { FileDiff } from "@pierre/diffs/react";
 import type { FileDiffContentsLoader, FileDiffMetadata } from "@pierre/diffs";
 import { Link } from "wouter";
-import type { ReviewRef } from "../../server/trpc/refs";
+import type { ReviewRef } from "../../shared/reviews/reviews";
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import { captureHunkTexts, renderHunkTexts, type HunkText } from "../../shared/diffs/hunkText";
 import { importSourceMayHelp } from "../../shared/diffs/importGroups";

@@ -3,7 +3,7 @@ import type { GitHubComment } from "../../shared/discussions/githubComments";
 import type { PendingComment } from "../../shared/discussions/pendingReview";
 import type { PullRequest } from "../../shared/pullRequests/pullRequests";
 import type { ReviewLine } from "../../shared/discussions/discussion";
-import type { PullRequestRef } from "../../server/trpc/refs";
+import type { PullRequestRef } from "../../shared/reviews/reviews";
 import { buildDiscussionThreads, buildThreads } from "./githubCommentThreads";
 import { comparisonKey, useHeldThreads } from "./lineComments";
 import type { useConversation } from "./useConversation";

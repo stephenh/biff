@@ -11,7 +11,7 @@ import type { FileSources } from "../pullRequests/fileSources";
 import type { ReconciliationReporter } from "../reviews/reconciliationJobs";
 import { queryNeedsHunkHistory } from "../stores/logicalHunkStore";
 import { queryReviewByAlias } from "../stores/reviewStore";
-import { parsePrAlias } from "../../shared/reviewAlias";
+import { parsePrAlias } from "../../shared/reviews/reviewAliases";
 import type { ReviewId } from "../../shared/reviews/reviews";
 
 /**

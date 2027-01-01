@@ -11,7 +11,7 @@ import { CommitSha, PendingCommentInput, SubmissionId } from "../trpc/schemas";
 import { procedure } from "../trpc/init";
 import { findOrCreateReviewId, findReviewId, PullRequestRef } from "../trpc/refs";
 import { queryReviewByAlias } from "../stores/reviewStore";
-import { prAlias, reviewAlias } from "../../shared/reviewAlias";
+import { prAlias, reviewAlias } from "../../shared/reviews/reviewAliases";
 
 /** Up to 100 pending comments, each with its own ID, as GitHub's review API accepts them. */
 const PendingComments = PendingCommentInput.array()

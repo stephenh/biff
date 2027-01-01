@@ -1,9 +1,9 @@
 import { useMemo, useRef } from "react";
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type { ReviewRef } from "../../server/trpc/refs";
+import type { ReviewRef } from "../../shared/reviews/reviews";
 import type { ImportGroup } from "../../shared/diffs/importGroups";
 import { currentChanges, type SeenHunk } from "../../shared/progress/hunkHistory";
-import { reviewAlias } from "../../shared/reviewAlias";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { firstNonImportHunk, foldedImportAt } from "../folds/importFolds";
 import { useResource } from "../resources/resource";
 import { trpc } from "../resources/trpc";

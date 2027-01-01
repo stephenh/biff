@@ -14,7 +14,7 @@ import type { RunCommand } from "../daemon/commands";
 import { hideWhitespace } from "../../shared/diffs/hideWhitespace";
 import type { InboxTab, PullRequestRead, TrackedPullRequest } from "../../shared/inbox/inbox";
 import { parsePatchFiles } from "@pierre/diffs";
-import { prAlias } from "../../shared/reviewAlias";
+import { prAlias } from "../../shared/reviews/reviewAliases";
 import { GhCommand } from "./ghCommand";
 
 /** GitHub includes these fields on the PR itself. Only the client needs them for writes. */

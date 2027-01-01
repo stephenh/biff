@@ -16,7 +16,7 @@ import type { GitHubComment } from "../../../src/shared/discussions/githubCommen
 import type { LocalSnapshot } from "../../../src/shared/workingCopies/workingCopies";
 import { createTwoFilesPatch } from "diff";
 import { apiClient } from "../../support/apiClient";
-import type { WorkingCopyReviewRef } from "../../../src/server/trpc/refs";
+import type { WorkingCopyReviewRef } from "../../../src/shared/reviews/reviews";
 import { stopServices, type Services } from "../../../src/server/daemon/services";
 import { testServices } from "../../support/testServices";
 

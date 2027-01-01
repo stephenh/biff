@@ -1,7 +1,7 @@
 import type { Conversation, GitHubComment } from "../../shared/discussions/githubComments";
 import { useResource, resourceLabel } from "../resources/resource";
-import type { PullRequestRef } from "../../server/trpc/refs";
-import { reviewAlias } from "../../shared/reviewAlias";
+import type { PullRequestRef } from "../../shared/reviews/reviews";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { trpc } from "../resources/trpc";
 
 /** Refresh discussion without replacing an open thread or its composer with loading state. */

@@ -4,7 +4,7 @@ import { runCommand } from "../server/daemon/commands";
 import { type DaemonHealth, daemonOrigin } from "../server/daemon/daemonConfig";
 import { agentBrowserOrigin, biffClient } from "./client";
 import { openCodePrefix } from "../shared/agentSession";
-import { githubPullRequest, reviewAlias } from "../shared/reviewAlias";
+import { githubPullRequest, reviewAlias } from "../shared/reviews/reviewAliases";
 
 /**
  * Run one `biff review` command and print the agent session it returns as JSON.

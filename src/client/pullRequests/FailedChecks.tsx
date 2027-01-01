@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import type { FailedCheck } from "../../shared/pullRequests/pullRequests";
 import { useResource, resourceLabel } from "../resources/resource";
-import { reviewAlias } from "../../shared/reviewAlias";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { ModalHeader } from "../ui/ModalHeader";
 import { trpc } from "../resources/trpc";
 

@@ -8,7 +8,7 @@ import {
 } from "../../shared/discussions/commentActivity";
 import { comparisonKey, type LineThread } from "./lineComments";
 import type { useConversation } from "./useConversation";
-import type { PullRequestRef } from "../../server/trpc/refs";
+import type { PullRequestRef } from "../../shared/reviews/reviews";
 import { trpc } from "../resources/trpc";
 
 /** Group replies under their roots and give local review comments their own previews. */

@@ -3,8 +3,8 @@ import { hunkKey, matchesHunk, type HunkIdentity } from "../../shared/diffs/hunk
 import type { SeenHunks } from "../../shared/progress/hunkHistory";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import { useResource, resourceLabel } from "../resources/resource";
-import type { ReviewRef } from "../../server/trpc/refs";
-import { reviewAlias } from "../../shared/reviewAlias";
+import type { ReviewRef } from "../../shared/reviews/reviews";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { trpc } from "../resources/trpc";
 import { onReviewEvent } from "../resources/resourceEvents";
 

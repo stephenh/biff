@@ -12,6 +12,7 @@ import { readDiscussion } from "./discussionThreads";
 import { waitForReviewState } from "../reviews/reconciliationJobs";
 import { CommentText, ReadKeys, RequiredSubmissionId } from "../trpc/schemas";
 import { procedure, stopSignal, type ApiContext } from "../trpc/init";
+import type { ReviewRef } from "../../shared/reviews/reviews";
 import { DurableReviewRef, requestAlias } from "../trpc/refs";
 import type { Discussion } from "../../shared/discussions/discussion";
 
@@ -141,7 +142,7 @@ export const reviewDiscussionRouter = {
 };
 
 /** Name the discussion's review alias and where its threads come from. */
-async function discussionSource(ctx: ApiContext, ref: DurableReviewRef): Promise<DiscussionSource> {
+async function discussionSource(ctx: ApiContext, ref: ReviewRef): Promise<DiscussionSource> {
   const alias = await requestAlias(ctx, ref);
   return "repo" in ref
     ? { alias, repo: ref.repo, number: ref.number }

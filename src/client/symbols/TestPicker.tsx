@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { ChangeContent, FileDiffMetadata } from "@pierre/diffs";
-import { reviewAlias } from "../../shared/reviewAlias";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import type { ReviewLine } from "../../shared/discussions/discussion";
 import type { RenderedHunk } from "../../shared/diffs/hunkIdentity";
 import type { TestEntry } from "../../shared/symbols";

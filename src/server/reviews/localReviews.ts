@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { Storage } from "../database/storage";
 import type { LocalSnapshot } from "../../shared/workingCopies/workingCopies";
 import type { ReviewId } from "../../shared/reviews/reviews";
-import { reviewAlias } from "../../shared/reviewAlias";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import {
   queryReviewById,
   queryReviewMetadata,

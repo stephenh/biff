@@ -2,7 +2,7 @@ import type { StackedPullRequest, StackPosition } from "../../shared/pullRequest
 import type { Database } from "bun:sqlite";
 import { queryPrHunkProgress } from "../stores/logicalHunkStore";
 import { queryReviewByAlias } from "../stores/reviewStore";
-import { prAlias } from "../../shared/reviewAlias";
+import { prAlias } from "../../shared/reviews/reviewAliases";
 import { unreadThreadCount } from "./conversation";
 import { queryOpenPullRequests } from "../stores/prStore";
 

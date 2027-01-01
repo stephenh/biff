@@ -29,7 +29,7 @@ import {
   acknowledgeNewChanges,
   type NewChangesVersion,
 } from "./newChanges";
-import { parsePrAlias } from "../../shared/reviewAlias";
+import { parsePrAlias } from "../../shared/reviews/reviewAliases";
 import { queryInboxQueue } from "../stores/inboxQueueStore";
 import { queryInboxRepository, upsertInboxRepository } from "../stores/inboxPreferenceStore";
 import { queryQueuedPrIds } from "../stores/inboxQueuePrStore";

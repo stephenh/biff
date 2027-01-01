@@ -7,7 +7,7 @@ import { readDiscussion } from "../../../src/server/discussions/discussionThread
 import { commitReview, recordPullRequest } from "../../../src/server/reviews/reviews";
 import { updateReviewPr } from "../../../src/server/stores/reviewStore";
 import { upsertWorkingCopy } from "../../../src/server/stores/workingCopyStore";
-import { reviewAlias } from "../../../src/shared/reviewAlias";
+import { reviewAlias } from "../../../src/shared/reviews/reviewAliases";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { FakeWorkingCopyProvider, gitPatch } from "../../fakes/FakeWorkingCopyProvider";
 

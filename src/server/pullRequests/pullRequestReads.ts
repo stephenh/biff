@@ -12,7 +12,7 @@ import { queryPullRequestRow, queryPullRequestStatus } from "../stores/prStore";
 import type { PullRequestSync } from "./pullRequestSync";
 import { viewerReviewStatus } from "../../shared/inbox/pullRequestStatus";
 import { newChangesStatus } from "../inbox/newChanges";
-import { prAlias } from "../../shared/reviewAlias";
+import { prAlias } from "../../shared/reviews/reviewAliases";
 import { prStack } from "./prStack";
 
 /** Each cached PR read and the type it serves. */

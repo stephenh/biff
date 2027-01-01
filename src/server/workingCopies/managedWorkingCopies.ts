@@ -2,11 +2,11 @@ import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { Storage } from "../database/storage";
-import type { PullRequestRef } from "../trpc/refs";
+import type { PullRequestRef } from "../../shared/reviews/reviews";
 import { runCommand } from "../daemon/commands";
 import { dataDirectory } from "../daemon/daemonConfig";
 import { errorMessage } from "../../shared/errors";
-import { prAlias } from "../../shared/reviewAlias";
+import { prAlias } from "../../shared/reviews/reviewAliases";
 
 interface Lease {
   alias: string;

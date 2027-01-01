@@ -6,7 +6,7 @@ import { findOrCreateLocalReview } from "./localReviews";
 import { closeReview } from "./reviews";
 import { parsePatchHunks, recordLatestHunks } from "../progress/logicalHunks";
 import { beginHunkGeneration } from "../progress/hunkGenerations";
-import { parsePrAlias } from "../../shared/reviewAlias";
+import { parsePrAlias } from "../../shared/reviews/reviewAliases";
 
 /**
  * Find or create a local snapshot's review, and record its hunks, before the browser or an agent

@@ -5,7 +5,7 @@ import {
   type ReviewThread,
 } from "../../shared/discussions/discussion";
 import { errorMessage } from "../../shared/errors";
-import { reviewAlias } from "../../shared/reviewAlias";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import {
   prepareThread,
   type NewThread,
@@ -18,7 +18,7 @@ import {
   updateDiscussion,
   type StoredDiscussion,
 } from "../discussions/discussionThreads";
-import type { PullRequestRef } from "../trpc/refs";
+import type { PullRequestRef } from "../../shared/reviews/reviews";
 
 export interface AgentTurn {
   pr: PullRequestRef;

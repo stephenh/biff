@@ -3,7 +3,7 @@ import type { Storage } from "../database/storage";
 import type { MentionUser } from "../../shared/pullRequests/pullRequests";
 import type { GitHubClient } from "../github/githubClient";
 import { queryPullRequestRow } from "../stores/prStore";
-import { prAlias } from "../../shared/reviewAlias";
+import { prAlias } from "../../shared/reviews/reviewAliases";
 import {
   queryRepositoryUsers,
   storeRepositoryUsers,

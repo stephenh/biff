@@ -4,7 +4,8 @@ import { prepareLocalReview } from "../reviews/prepareLocalReview";
 import { CommentText, RequiredSubmissionId } from "../trpc/schemas";
 import { procedure, router, stopSignal } from "../trpc/init";
 import type { AgentSession, SessionSummary } from "../../shared/agentSession";
-import { reviewAlias } from "../../shared/reviewAlias";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
+import type { PullRequestRef as PullRequestRefValue } from "../../shared/reviews/reviews";
 import type { Services } from "../daemon/services";
 import { findOrCreateReview, recordPullRequest } from "../reviews/reviews";
 import { PullRequestRef } from "../trpc/refs";
@@ -191,7 +192,7 @@ export const agentSessionsRouter = router({
 export async function startSession(
   services: Services,
   workingCopy: string,
-  target: { revision?: string; bookmark?: string; pr?: PullRequestRef },
+  target: { revision?: string; bookmark?: string; pr?: PullRequestRefValue },
   agentSession: string,
 ): Promise<AgentSession> {
   const { workingCopies, agentSessions, storage, github } = services;

@@ -19,7 +19,7 @@ import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import { findByMarker, publicationMarker } from "../github/githubClient";
 import type { Services } from "../daemon/services";
 import { anchorComment, commentHunks } from "../../shared/discussions/commentHunks";
-import { parsePrAlias } from "../../shared/reviewAlias";
+import { parsePrAlias } from "../../shared/reviews/reviewAliases";
 
 /** Where a discussion lives: a PR, or a local review in one registered working copy. */
 export type DiscussionSource =

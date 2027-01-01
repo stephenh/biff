@@ -1,12 +1,11 @@
-import type { FollowUp } from "../../shared/progress/followUps";
+import type { FollowUp, FollowUpTarget } from "../../shared/progress/followUps";
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import { useResource, resourceLabel } from "../resources/resource";
 import { activityKeys } from "../resources/activityKeys";
 import { notifyResource, useResourceEvents } from "../resources/resourceEvents";
-import type { ReviewRef } from "../../server/trpc/refs";
-import { reviewAlias } from "../../shared/reviewAlias";
+import type { ReviewRef } from "../../shared/reviews/reviews";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { trpc } from "../resources/trpc";
-import type { FollowUpTarget } from "../../server/reviews/reviewRouter";
 
 /**
  * The review's follow-ups, and functions to flag and unflag hunks and threads.

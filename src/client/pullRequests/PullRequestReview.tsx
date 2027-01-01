@@ -7,8 +7,8 @@ import type {
   PullRequestStatus,
   StackPosition,
 } from "../../shared/pullRequests/pullRequests";
-import type { PullRequestRef } from "../../server/trpc/refs";
-import { reviewAlias } from "../../shared/reviewAlias";
+import type { PullRequestRef } from "../../shared/reviews/reviews";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { useResource, resourceLabel } from "../resources/resource";
 import { trpc } from "../resources/trpc";
 import { Viewer } from "../viewer/Viewer";

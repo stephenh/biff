@@ -11,7 +11,7 @@ import {
 import { writeOutcomeUnknown } from "../github/ghCommand";
 import { saveCommentReceipt } from "../pullRequests/conversationImport";
 import { findOrCreateReview } from "../reviews/reviews";
-import { prAlias } from "../../shared/reviewAlias";
+import { prAlias } from "../../shared/reviews/reviewAliases";
 import { updateGitHubMessage } from "../stores/reviewMessageStore";
 import { updateGitHubResolution } from "../stores/reviewThreadStore";
 

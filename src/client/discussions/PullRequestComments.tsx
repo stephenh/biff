@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import type { usePullRequestThreads } from "./usePullRequestThreads";
 import type { PullRequest } from "../../shared/pullRequests/pullRequests";
-import type { PullRequestRef } from "../../server/trpc/refs";
-import { reviewAlias } from "../../shared/reviewAlias";
+import type { PullRequestRef } from "../../shared/reviews/reviews";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import type { CodeLocation } from "../navigation/navigation";
 import type { CommentSelection, LineThread } from "./lineComments";
 import type { useConversation } from "./useConversation";

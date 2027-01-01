@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import type { LocalSnapshot, Revision } from "../../shared/workingCopies/workingCopies";
-import type { WorkingCopyReviewRef } from "../../server/trpc/refs";
+import type { WorkingCopyReviewRef } from "../../shared/reviews/reviews";
 import { useResource } from "../resources/resource";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import { trpc } from "../resources/trpc";

@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
-import type { PullRequestRef } from "../../server/trpc/refs";
+import type { PullRequestRef } from "../../shared/reviews/reviews";
 import type { ReviewLine } from "../../shared/discussions/discussion";
 import type { PendingComment } from "../../shared/discussions/pendingReview";
-import { reviewAlias } from "../../shared/reviewAlias";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { isJsonObject, readJson, writeJson } from "../resources/browserStorage";
 import { pendingThreadId } from "./githubCommentThreads";
 
