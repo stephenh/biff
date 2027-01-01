@@ -11,7 +11,7 @@ import {
   importSourceMayHelp,
   type ImportGroup,
 } from "../../shared/diffs/importGroups";
-import { mobileReviewUnits } from "../../shared/progress/hunkProgress";
+import { reviewableUnits } from "../../shared/progress/hunkProgress";
 import { forEachLimited } from "../daemon/commands";
 import type { WorkingCopies } from "../workingCopies/workingCopies";
 import { commitReview } from "../reviews/reviews";
@@ -369,11 +369,7 @@ async function dashboardHunks(snapshot: LocalSnapshot, workingCopies: WorkingCop
       : undefined;
     groups[index] = findImportGroups(file, contents);
   });
-  return mobileReviewUnits(
-    hunks,
-    groups,
-    await identifyMetadata(files, snapshot.selected.commit_id),
-  );
+  return reviewableUnits(hunks, groups, await identifyMetadata(files, snapshot.selected.commit_id));
 }
 
 /** The alias of a session's review, which every local review answers to, such as `jj/<workingCopy>/<review>`. */

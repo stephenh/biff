@@ -7,7 +7,7 @@ import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity"
 import { captureHunkTexts, renderHunkTexts, type HunkText } from "../../shared/diffs/hunkText";
 import { importSourceMayHelp } from "../../shared/diffs/importGroups";
 import { diffHighlightOptions } from "../../shared/preferences";
-import { mobileReviewUnits } from "../../shared/progress/hunkProgress";
+import { reviewableUnits } from "../../shared/progress/hunkProgress";
 import type { LocalDiscussion } from "../discussions/LocalDiscussion";
 import type { LineThread } from "../discussions/lineComments";
 import { ThreadLabel } from "../discussions/ThreadLabel";
@@ -71,7 +71,7 @@ function SnapshotReader(
   });
   const units = useMemo(
     () =>
-      mobileReviewUnits(
+      reviewableUnits(
         progress.hunks,
         files.map((file) => importGroups(file, sources.contentsOf(file))),
         progress.metadata,
