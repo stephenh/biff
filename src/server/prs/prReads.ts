@@ -64,7 +64,7 @@ export class PullRequestReads {
     if (resource === "overview" && row?.overview_json)
       data = JSON.parse(row.overview_json) as PullRequest;
     if (resource === "status" && sameViewer) {
-      const status = queryPullRequestStatus(this.storage.db, alias, viewer);
+      const status = queryPullRequestStatus(this.storage.db, row, viewer);
       if (status)
         data = {
           ...status,

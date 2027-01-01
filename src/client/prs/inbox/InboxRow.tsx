@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import { shippedFor, type InboxPR } from "../../../shared/prs/inbox/inbox";
+import { isArchived, shippedFor, type InboxPR } from "../../../shared/prs/inbox/inbox";
 import type { PrUserAction } from "../../../shared/prs/prUserState";
 import { PullRequestStatusIndicators, reviewLabel } from "../PullRequestStatusIndicators";
 import { UnreadThreadBadge } from "../../reviews/UnreadThreadBadge";
@@ -11,7 +11,7 @@ export function InboxRow(props: {
   onDiscussion(view: "overview" | "comments", unreadOnly: boolean): void;
 }) {
   const pr = props.pr;
-  const archived = pr.personal.archived || Boolean(pr.autoArchivedAt);
+  const archived = isArchived(pr);
   const snoozed = pr.personal.snoozeUntil > Date.now();
   return (
     <article className={`pr-card ${pr.unreadThreads > 0 ? "pr-unread" : ""}`} data-pr-id={pr.id}>

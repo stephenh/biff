@@ -16,6 +16,10 @@ export interface PrRow {
   created_at: string | null;
   overview_json: string | null;
   overview_refreshed_at_ms: number | null;
+  // `head_sha`, `review_decision` and `checks` are null until Biff saves GitHub's first status.
+  head_sha: string | null;
+  review_decision: string | null;
+  checks: string | null;
   status_refreshed_at_ms: number | null;
   conversation_refreshed_at_ms: number | null;
   conversation_pr_updated_at: string | null;
@@ -86,22 +90,11 @@ export function updateOverview(db: Database, id: string, pr: PullRequest, at: nu
  */
 export function queryPullRequestStatus(
   db: Database,
-  pr: string,
+  row: PrRow | undefined,
   viewer: string,
 ): PullRequestStatus | undefined {
-  const row = db
-    .query<
-      {
-        head_sha: string | null;
-        review_decision: string | null;
-        checks: string | null;
-        state: PrRow["state"];
-      },
-      [string]
-    >("SELECT head_sha,review_decision,checks,state FROM prs WHERE id=?")
-    .get(pr);
   if (row?.head_sha == null) return;
-  const decisions = queryLatestDecisions(db, pr);
+  const decisions = queryLatestDecisions(db, row.id);
   const approvers = decisions
     .filter((entry) => entry.state === "APPROVED")
     .map((entry) => entry.login);
@@ -116,7 +109,7 @@ export function queryPullRequestStatus(
     checks: row.checks ?? "",
     approvers,
     changeRequesters,
-    reviewRequested: queryViewerRequestedAt(db, pr, viewer) !== undefined,
+    reviewRequested: queryViewerRequestedAt(db, row.id, viewer) !== undefined,
   };
 }
 
