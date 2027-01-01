@@ -86,6 +86,41 @@ describe("prDiff", () => {
     expect(pending.comments).toEqual([]);
   });
 
+  test("the pending review doesn't wait for a sync that is classifying hunks", async () => {
+    // Given a PR that changes a multiline import, whose source GitHub is slow to send
+    const { caller, github, services } = testContext();
+    openImportChange(github);
+    const held = github.hold("contents", "file.ts");
+    // And the inbox is syncing it
+    const sync = services.inbox.track(pr.repo, pr.number);
+    // When the PR page reads the pending review
+    const pending = await caller.pr.pendingReview({ pr });
+    // Then it answers while the sync still waits for the source
+    expect(pending.comments).toEqual([]);
+    held.release();
+    await sync;
+  });
+
+  test("the pending review after a push doesn't wait for the job of the old head", async () => {
+    // Given a PR that changes a multiline import, whose source GitHub is slow to send
+    const { caller, github, storage } = testContext();
+    const remote = openImportChange(github);
+    const held = github.hold("contents", "file.ts");
+    // And the reader opened it, so a job is classifying its hunks
+    await caller.pr.openDiff({ pr });
+    await caller.pr.pendingReview({ pr });
+    // And the author pushes
+    push(remote, edit("two"));
+    // And the reader opens the PR again, which starts a job for the new head
+    await caller.pr.openDiff({ pr });
+    // When the PR page reads the pending review
+    const pending = await caller.pr.pendingReview({ pr });
+    // Then it's at the new head, while the old job still waits for the source
+    expect(pending.currentHead).toBe(second);
+    held.release();
+    await settleReviewReconciliations(storage);
+  });
+
   test("the first open of an unsynced PR saves it for the next one", async () => {
     // Given a PR that Biff hasn't heard of
     const { caller, github, storage } = testContext();
@@ -232,6 +267,19 @@ function push(remote: ReturnType<FakeGitHub["open"]>, patch: string): void {
   remote.activity.head = second;
   remote.commits = [commitAt(second)];
   remote.patch = patch;
+}
+
+/** Open a PR that adds a line to a long multiline import, so classifying it needs the file's source. */
+function openImportChange(github: FakeGitHub): ReturnType<FakeGitHub["open"]> {
+  const before = 'import {\n  a,\n  b,\n  c,\n  d,\n  e,\n} from "pkg";\n';
+  const after = before.replace("  e,\n", "  e,\n  added,\n");
+  return github.open(alias, {
+    head: first,
+    base,
+    changedFiles: 1,
+    patch: gitPatch("file.ts", before, after),
+    files: { [base]: { "file.ts": before }, [first]: { "file.ts": after } },
+  });
 }
 
 /** Fail every GitHub read that opening a PR could make. */

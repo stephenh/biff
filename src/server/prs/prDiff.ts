@@ -73,7 +73,7 @@ export async function openDiff(
       await services.threadSync.refresh(repo, number, live);
       // Saved-state reads wait only for threads to move to this comparison, not for
       // classification, which can download sources for seconds.
-      reporter.sharedReady();
+      await reporter.sharedReady();
       await recordComparison(services, alias, live, reporter);
     },
   );

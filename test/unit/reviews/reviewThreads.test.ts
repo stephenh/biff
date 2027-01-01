@@ -159,17 +159,18 @@ describe("reviewThreads", () => {
     ]);
   });
 
-  test("reads the PR once more to follow a push when the caller already read it", async () => {
+  test("reads the PR twice more to follow a push when the caller already read it", async () => {
     // Given a saved comment on the first head
     await threadSync.savePendingReview("example/project", 12, draft());
     // And a caller that read the PR after a push
+    remote.changedFiles = 1;
     remote.activity.head = second;
     const known = await github.pullRequest("example/project", 12);
     const reads = countPullRequestReads();
     // When the threads follow that push
     await threadSync.refresh("example/project", 12, undefined, known);
-    // Then Biff reads the PR once, to check that it didn't move again
-    expect(reads.count).toEqual(1);
+    // Then Biff checks that the PR didn't move again before it moves the threads, and before it saves the hunks
+    expect(reads.count).toEqual(2);
   });
 
   test("doesn't record an old head when the caller read the PR before a push", async () => {
