@@ -20,10 +20,10 @@ import { Storage } from "../../../src/server/database/storage";
 import { identifyHunks, type HunkIdentity } from "../../../src/shared/diffs/hunkIdentity";
 import { parsePatch } from "../../../src/client/viewer/patches";
 import type { LocalSnapshot } from "../../../src/shared/workingCopies/workingCopies";
-import type { ReviewThread } from "../../../src/shared/reviews/reviewThreads";
 import { createCaller } from "../../../src/server/trpc/router";
 import { stopServices } from "../../../src/server/daemon/services";
 import { testServices } from "../../support/testServices";
+import { newReviewThread } from "../../support/reviewThreads";
 
 const patch =
   "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1 +1 @@\n-before();\n+after();\n";
@@ -269,7 +269,7 @@ describe("relational followUps", () => {
   test("JJ rewrites update presence without replacing the commented logical hunk", async () => {
     // Given a flagged hunk shared with a comment anchor
     await updateDiscussion(storage, local, (discussion) => {
-      discussion.threads.push(thread("thread", hunk));
+      discussion.threads.push(newReviewThread({ hunk }));
     });
     await followUpHunk(storage, reviewIdFor(storage, local), "local", hunk, "old-sha", true);
     const before = storage.db.query<{ id: string }, []>("SELECT id FROM logical_hunks").get()!;
@@ -397,7 +397,7 @@ describe("relational followUps", () => {
     const localIdentity = await findOrCreateLocalReview(storage, snapshot());
     const localScope = `jj/workingCopy/${localIdentity.id}`;
     await updateDiscussion(storage, localScope, (discussion) => {
-      discussion.threads.push(thread("biff-thread", hunk));
+      discussion.threads.push(newReviewThread({ id: "biff-thread", hunk }));
     });
     await followUpHunk(
       storage,
@@ -411,7 +411,7 @@ describe("relational followUps", () => {
       .query<{ id: string }, [string]>("SELECT id FROM logical_hunks WHERE review_id=?")
       .get(localIdentity.id)!;
     await updateDiscussion(storage, pr, (discussion) => {
-      discussion.threads.push(thread("pr-thread", hunk));
+      discussion.threads.push(newReviewThread({ id: "pr-thread", hunk }));
     });
     await followUpHunk(storage, reviewIdFor(storage, pr), "pr", hunk, "shared", true);
 
@@ -443,7 +443,7 @@ describe("relational followUps", () => {
   test("thread follow-up labels are derived from the current canonical message", async () => {
     // Given a flagged local conversation
     await updateDiscussion(storage, local, (discussion) => {
-      discussion.threads.push(thread("thread", hunk));
+      discussion.threads.push(newReviewThread({ hunk }));
     });
     await followUpThread(
       storage,
@@ -472,7 +472,7 @@ describe("relational followUps", () => {
   test("a published review comment's follow-up keeps its GitHub ID", async () => {
     // Given a review comment that GitHub published as comment 42
     await updateDiscussion(storage, pr, (discussion) => {
-      const comment: ReviewThread = { ...thread("comment", hunk), kind: "pendingReview" };
+      const comment = newReviewThread({ id: "comment", hunk, kind: "pendingReview" });
       comment.messages[0].published = {
         pr,
         id: 42,
@@ -517,28 +517,6 @@ describe("relational followUps", () => {
     expect(followUps(storage, reviewIdFor(storage, pr), "pr")).toEqual([]);
   });
 });
-
-/** Supply an anchored discussion that shares the flagged edit's identity. */
-function thread(id: string, hunk: HunkIdentity): ReviewThread {
-  return {
-    id,
-    kind: "biff",
-    resolved: false,
-    humanChangeVersion: 0,
-    anchor: {
-      path: hunk.path,
-      side: "RIGHT",
-      line: hunk.newLine,
-      endLine: hunk.newLine,
-      commitId: "head",
-      excerpt: "after();",
-    },
-    hunk: { hunk, offset: 0, text: "after();" },
-    messages: [
-      { id: `${id}-message`, body: "Question", author: "user", createdAt: "today", sequence: 1 },
-    ],
-  };
-}
 
 /** A local bookmark matches the PR through its published tip while local edits are ahead. */
 function snapshot(): LocalSnapshot {

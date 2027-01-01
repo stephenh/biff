@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { discussionUpdates } from "../../../src/server/reviews/reviewThreadActions";
 import { updateDiscussion } from "../../../src/server/reviews/reviewThreads";
 import { Storage } from "../../../src/server/database/storage";
-import type { Discussion, ReviewThread } from "../../../src/shared/reviews/reviewThreads";
+import type { Discussion } from "../../../src/shared/reviews/reviewThreads";
+import { newReviewThread } from "../../support/reviewThreads";
 
 describe("discussionUpdates", () => {
   const scope = "example/repo/1";
@@ -25,7 +26,9 @@ describe("discussionUpdates", () => {
     // When another tab adds a thread
     const next = updates.next();
     await updateDiscussion(storage, scope, (discussion) => {
-      discussion.threads.push(thread("added"));
+      discussion.threads.push(
+        newReviewThread({ id: "added", body: "Original", humanChangeVersion: 1 }),
+      );
     });
 
     // Then the follower receives the discussion with that thread
@@ -46,24 +49,3 @@ describe("discussionUpdates", () => {
     expect((await next).done).toEqual(true);
   });
 });
-
-/** A minimal Biff thread with one message from the reader. */
-function thread(id: string): ReviewThread {
-  return {
-    id,
-    kind: "biff",
-    resolved: false,
-    humanChangeVersion: 1,
-    anchor: {
-      path: "file.ts",
-      side: "RIGHT",
-      line: 1,
-      endLine: 1,
-      commitId: "head",
-      excerpt: "after();",
-    },
-    messages: [
-      { id: `${id}-message`, author: "user", body: "Original", sequence: 1, createdAt: "today" },
-    ],
-  };
-}
