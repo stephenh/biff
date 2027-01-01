@@ -1,8 +1,8 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { HunkIdentity, RenderedHunk } from "../../shared/diffs/hunkIdentity";
 import type { ImportGroup } from "../../shared/diffs/importGroups";
-import { fileReviewed, isReviewableTextHunk } from "../../shared/progress/hunkProgress";
-import type { HunkProgress } from "../progress/useHunkProgress";
+import { fileReviewed, isReviewableTextHunk } from "../../shared/reviews/logicalHunks";
+import type { HunkProgress } from "../reviews/useLogicalHunks";
 
 interface ViewerProgress {
   reviewableHunks: RenderedHunk[];

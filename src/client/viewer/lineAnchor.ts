@@ -1,5 +1,5 @@
 import type { FileDiffMetadata, FileDiffOptions } from "@pierre/diffs";
-import type { ReviewLine } from "../../shared/discussions/discussion";
+import type { ReviewLine } from "../../shared/reviews/reviewThreads";
 import { diffSelectionRange } from "./diffTextSelection";
 import { findDiffLine } from "./diffViewport";
 
