@@ -76,6 +76,7 @@ describe("sinceReview", () => {
     await recordPullRequest(storage, scope, [head], false, head);
     const github = {
       pullRequest: async () => current.pr,
+      comparison: async () => ({ before: "c".repeat(40), blobs: {} }),
       contents: async () => ({
         oldFile: { name: "example.ts", contents: "before" },
         newFile: { name: "example.ts", contents },
@@ -83,7 +84,6 @@ describe("sinceReview", () => {
     };
     await recordPrHunks(
       storage,
-      github,
       github,
       scope,
       "me",
@@ -305,7 +305,7 @@ describe("sinceReview", () => {
       last_review_id: null,
     });
     expect(storage.db.query("SELECT conversation_pr_updated_at FROM prs").get()).toEqual({
-      conversation_pr_updated_at: "2026-11-04",
+      conversation_pr_updated_at: "2026-01-01T00:00:00Z",
     });
     storage.db.run("DROP TRIGGER reject_base");
     const receipt = await api.pr.submitReview.mutate(input);

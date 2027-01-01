@@ -33,13 +33,21 @@ const closingPunctuation = /["')\]}]/;
  *
  * Non-comment lines use their trimmed text for all scopes. Returns undefined on blank lines and
  * empty comment separators such as a bare `//` or `*`.
+ *
+ * Calls `onOmitted` when the comment may continue on a line that `file` leaves out. I.e. the comment
+ * starts above the hunk, and the file's source hasn't loaded.
  */
 export function rephraseFromLine(
   file: FileDiffMetadata,
   location: ReviewLine,
   scope: RephraseScope = "comment",
+  onOmitted?: () => void,
 ): string | undefined {
-  const read = (line: number) => readLine(file, location, line);
+  const read = (line: number) => {
+    const text = readLine(file, location, line);
+    if (text === undefined && line >= 1 && file.isPartial) onOmitted?.();
+    return text;
+  };
   const current = read(location.line);
   if (current === undefined) return undefined;
 

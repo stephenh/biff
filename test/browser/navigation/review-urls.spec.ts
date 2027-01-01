@@ -4,6 +4,7 @@ import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { filesFromPatch, type FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { holdRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
+import { syncPullRequest } from "../support/pullRequests";
 
 test.describe("Review URLs", () => {
   test.use({ viewport: { width: 1600, height: 1100 }, reducedMotion: "reduce" });
@@ -261,7 +262,7 @@ test.describe("Review URLs", () => {
       alias,
       author: "reviewer",
       body: "Should drafts be nullable?",
-      path: "schema/review.graphql",
+      path: "src/schema/review.graphql",
       line: 6,
     });
     await loadReview(biff);
@@ -307,7 +308,7 @@ const pr = { repo: "example/project", number: 12 };
 /** PR 12's first commit; its second commit is the PR's head. */
 const first = "b".repeat(40);
 
-/** `demo.diff`, whose files are `src/reviews.ts`, `schema/review.graphql` and `settings.json`. */
+/** `demo.diff`, whose files are `src/reviews.ts`, `src/schema/review.graphql` and `src/settings.json`. */
 const demoPatch = readFileSync(new URL("../../fixtures/demo.diff", import.meta.url), "utf8");
 const demoFiles = filesFromPatch(demoPatch);
 
@@ -347,12 +348,9 @@ async function syncInbox(biff: Biff): Promise<void> {
   }
 }
 
-/** Load PR 12 as the reader's browser would, and wait until the server has classified its diff. */
+/** Have Biff sync PR 12, and wait until its diff is saved and classified. */
 async function loadReview(biff: Biff): Promise<void> {
-  await biff.api.pr.openDiff.query({ pr });
-  await expect
-    .poll(async () => (await biff.api.review.reconciliation.query({ review: pr })).state)
-    .toBe("ready");
+  await syncPullRequest(biff, pr);
 }
 
 /** Approve every hunk in one file at PR 12's head, as pressing Space through it does. */

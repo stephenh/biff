@@ -1,21 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FileDiffContentsLoader, FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
-import { importSourceMayHelp } from "../../shared/diffs/importGroups";
+import { importSourceMayHelp, type ImportClassifiedFile } from "../../shared/diffs/importGroups";
 import { canLoadDiffSource } from "./fullSourceDiff";
 import { importGroups } from "../folds/importFolds";
 
 /**
  * Load each diff file's full old and new source, once, for syntax highlighting, imports, and context.
  *
- * The open file loads first. Three background workers then warm the other files whose imports the
- * source may classify, in reading order from the open file. Requests are shared, so a file that a
- * worker is loading does not load twice when the reader opens it. A failure is remembered per file
- * until `retry`; a failed background load retries when its file opens.
+ * A PR's saved diff already has its import lines. So its files load only when the reader expands
+ * unchanged lines, searches, edits, or rephrases a comment that continues outside the hunk. Until
+ * then, a hunk that starts inside a multiline comment or template can have the wrong syntax colors.
+ *
+ * For other diffs, the open file loads first. Three background workers then load the other files
+ * with imports that only the source can classify, in reading order from the open file. Requests are
+ * shared, so a file that a worker is loading does not load twice when the reader opens it. A failure
+ * is remembered per file until `retry`; a failed background load retries when its file opens.
  */
 export function useDiffSources(options: {
   load?: FileDiffContentsLoader;
-  files: FileDiffMetadata[];
-  file: FileDiffMetadata;
+  files: ImportClassifiedFile[];
+  file: ImportClassifiedFile;
   index: number;
 }) {
   const load = options.load;
@@ -32,7 +36,7 @@ export function useDiffSources(options: {
   );
 
   useEffect(() => {
-    if (!load || (!needsImportSource && !canLoadDiffSource(file))) return;
+    if (!load || file.importLines || (!needsImportSource && !canLoadDiffSource(file))) return;
     if (contents.current.has(file)) return;
     let active = true;
     // Full source also supplies syntax state before hunks that start inside a

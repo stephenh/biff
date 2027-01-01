@@ -3,6 +3,7 @@ import type { ReviewInput } from "../../support/testRouter";
 import { activity } from "../fixtures/activity";
 import { failRequests, holdRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
+import { syncPullRequest } from "../support/pullRequests";
 
 test.describe("PR header status", () => {
   test("my approval appears beside the title while other required reviews are pending", async ({
@@ -595,16 +596,9 @@ async function pushAfterMyReview(
   await loadPullRequest(biff);
 }
 
-/** Load PR 22 as a reader's browser would, and wait until the server has classified and refreshed it. */
+/** Have Biff sync PR 22's status and diff, and wait until both are saved. */
 async function loadPullRequest(biff: Biff): Promise<void> {
-  await biff.api.pr.openDiff.query({ pr });
-  await expect
-    .poll(async () => (await biff.api.review.reconciliation.query({ review: pr })).state)
-    .toBe("ready");
-  await biff.api.pr.status.query({ pr, refresh: true });
-  await expect
-    .poll(async () => (await biff.api.pr.status.query({ pr })).sync.refreshing)
-    .toBe(false);
+  await syncPullRequest(biff, pr);
 }
 
 /** A file's text before and after the change. */

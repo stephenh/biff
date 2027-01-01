@@ -1,6 +1,6 @@
 import { savePendingReview, readPendingReview } from "./pendingReviews";
 import { notifyDiscussion, updateDiscussion, readDiscussion } from "./reviewThreads";
-import { needsPrComparison, recordLatestHunks } from "./logicalHunks";
+import { recordLatestHunks } from "./logicalHunks";
 import { beginHunkGeneration } from "./hunkGenerations";
 import { queryHasHunks } from "../stores/logicalHunkStore";
 import { queryFollowsReview } from "../stores/prUserStateStore";
@@ -23,9 +23,10 @@ import type {
 import type { PullRequest, PullRequestDiff } from "../../shared/prs/prs";
 import type { ReviewLine, ReviewThread } from "../../shared/reviews/reviewThreads";
 import type { GitHubClient } from "../github/githubClient";
-import type { FileSources } from "../prs/fileSources";
 import type { Storage } from "../database/storage";
-import { classifyPrHunks, needsPrHunks } from "./reconciliation";
+import { storeOverview } from "../prs/prs";
+import { queryPullRequestOverview } from "../stores/prStore";
+import { classifyPrHunks, needsPrHunks, readSavedPatch } from "./reconciliation";
 import { reviewReconciliation, waitForReviewState } from "./reconciliationJobs";
 import type { PullRequestRef, ReviewId } from "../../shared/reviews/reviews";
 import { prAlias } from "../../shared/reviews/reviewAliases";
@@ -34,16 +35,22 @@ import { errorMessage } from "../../shared/errors";
 /** Move Biff attachments independently of GitHub's immutable publication coordinates. */
 export class ThreadSync {
   private running = new Map<string, Promise<void>>();
-  private patches = new Map<string, Promise<{ patch: string; hunks: CommentHunks }>>();
 
   constructor(
     private storage: Storage,
     private viewer: string,
-    private github: Pick<GitHubClient, "pullRequest" | "patch">,
-    private sources: Pick<FileSources, "contents">,
+    private github: Pick<
+      GitHubClient,
+      "pullRequest" | "patch" | "commits" | "comparison" | "contents"
+    >,
   ) {}
 
-  /** Read the pending review after its draft comments have moved to the current comparison. */
+  /**
+   * Read the pending review after its draft comments have moved to the current comparison.
+   *
+   * It asks GitHub only when Biff knows of a head or base that it hasn't synced yet. If that sync
+   * fails, it returns the comments where they were; the page's refresh reports the error and retries.
+   */
   async pendingReview(
     pr: PullRequestRef,
     findOrCreateReviewId: () => Promise<ReviewId>,
@@ -52,8 +59,12 @@ export class ThreadSync {
     await waitForReviewState(this.storage, alias);
     // Reconciliation moves threads before it classifies hunks. If it's still classifying,
     // the draft locations are ready and another refresh would repeat the move.
-    if (reviewReconciliation(this.storage, alias)?.state !== "running")
-      await this.refresh(pr.repo, pr.number);
+    if (reviewReconciliation(this.storage, alias)?.state !== "running") {
+      const known = queryPullRequestOverview(this.storage.db, alias);
+      await this.refresh(pr.repo, pr.number, undefined, known).catch((cause) => {
+        console.warn("Could not move the pending review's comments:", errorMessage(cause));
+      });
+    }
     return readPendingReview(this.storage, await findOrCreateReviewId());
   }
 
@@ -175,7 +186,10 @@ export class ThreadSync {
     const current = await this.github.pullRequest(repo, number);
     if (current.head.sha !== head || current.base.sha !== base)
       throw new Error("The PR changed. Refresh before choosing the thread's new location.");
-    const anchored = anchorComment(await this.hunks(repo, base, head), { ...location, body: "" });
+    const anchored = anchorComment(await this.hunks(repo, number, base, head), {
+      ...location,
+      body: "",
+    });
     if (!anchored.anchor) throw new Error("Choose a line inside a reviewable hunk.");
     const attachment = {
       ...location,
@@ -262,7 +276,7 @@ export class ThreadSync {
       );
 
     const discussion = await readDiscussion(this.storage, prAlias(repo, number));
-    const hunks = await this.hunks(repo, base, head);
+    const hunks = await this.hunks(repo, number, base, head);
     return draft.comments.map((comment) => {
       const thread = discussion.threads.find((entry) => entry.id === comment.id);
       // The refresh can recover a missing hunk from the saved thread's original coordinates.
@@ -282,10 +296,10 @@ export class ThreadSync {
   }
 
   /**
-   * Move the PR's thread attachments to its current comparison, when that comparison changed.
+   * Save the PR's diff and commits, and move its thread attachments to the current comparison.
    *
-   * It returns early when the head and base match the attachments' and the hunks are recorded. It
-   * also records the comparison's hunks, unless the review's reconciliation job is doing that.
+   * It returns early when the head and base match the attachments' and the diff is saved. It leaves
+   * the diff to the review's reconciliation job when one is running.
    * Each thread follows its hunk by content, not by line. A duplicated edit still needs its
    * selected text and coordinates to match. If the author keeps pushing during the sync, it starts over up
    * to twice, then throws.
@@ -299,12 +313,13 @@ export class ThreadSync {
   ): Promise<void> {
     const alias = prAlias(repo, number);
     const discussion = await readDiscussion(this.storage, alias);
-    // Without threads or hunks, there is usually nothing to update. But when Biff follows the reader's
-    // completed review, record this comparison anyway: Biff flags new changes only against an earlier one.
-    // A PR without a review yet has no logical hunks and no recorded comparison.
+    // Save every open PR's diff, so the reader can open it without waiting for GitHub. The inbox also
+    // reads finished PRs, and the reader rarely opens those. So skip one without threads or hunks,
+    // unless Biff follows the reader's completed review: it flags new changes only against an
+    // earlier comparison.
     const review = discussion.identity;
     if (
-      !supplied &&
+      known?.state === "closed" &&
       !discussion.threads.length &&
       !(review && queryHasHunks(this.storage.db, review.id)) &&
       !queryFollowsReview(this.storage.db, alias)
@@ -320,20 +335,24 @@ export class ThreadSync {
       previous.base === pr.base.sha &&
       attachmentsReady(discussion.threads, pr.head.sha, pr.base.sha) &&
       (this.jobClassifies(alias) ||
-        !needsPrComparison(this.storage, review.id, pr.head.sha, pr.base.sha))
+        (!needsPrHunks(this.storage, review.id, pr.head.sha, pr.base.sha) &&
+          queryPullRequestOverview(this.storage.db, alias)?.savedCommits))
     )
       return;
-    const comparison = await this.comparison(repo, pr.base.sha, pr.head.sha, supplied?.patch);
-    const current = comparison.hunks;
+    const patch = supplied?.patch ?? (await this.github.patch(repo, pr.base.sha, pr.head.sha));
+    const current = await commentHunks(patch);
 
     // Do all the slow reads before the check below. Classifying can download many files' sources, and an old
     // thread can need the diff it was written on.
     const needsHunks =
       !this.jobClassifies(alias) &&
       (!review || needsPrHunks(this.storage, review.id, pr.head.sha, pr.base.sha));
+    const commits = supplied?.commits ?? (await this.github.commits(repo, number));
     const latestHunks = needsHunks
-      ? await classifyPrHunks(this.sources, alias, { pr, patch: comparison.patch })
+      ? await classifyPrHunks(this.github, alias, { pr, patch })
       : undefined;
+    // Several imported GitHub threads can come from the same commit, so read each diff once.
+    const originals = new Map<string, Promise<CommentHunks>>();
     const changes: {
       id: string;
       original: string;
@@ -346,13 +365,17 @@ export class ThreadSync {
       if (!hunk) {
         const original = thread.anchor;
         try {
-          const source = original.baseCommitId
-            ? await this.hunks(repo, original.baseCommitId, original.commitId)
-            : original.commitId === pr.head.sha
-              ? current
-              : original.commitId
-                ? await this.hunks(repo, pr.base.sha, original.commitId)
-                : undefined;
+          const { commitId, baseCommitId } = original;
+          let source: CommentHunks | undefined;
+          if (commitId === pr.head.sha && (baseCommitId ?? pr.base.sha) === pr.base.sha)
+            source = current;
+          else if (commitId) {
+            const base = baseCommitId ?? pr.base.sha;
+            const key = `${base}...${commitId}`;
+            let request = originals.get(key);
+            if (!request) originals.set(key, (request = this.hunks(repo, number, base, commitId)));
+            source = await request;
+          }
           if (source)
             hunk = anchorComment(source, { ...original, body: "" }, original.endLine).anchor;
         } catch {
@@ -382,9 +405,16 @@ export class ThreadSync {
     const identity = await recordPullRequest(
       this.storage,
       alias,
-      [pr.head.sha],
+      commits.map((commit) => commit.sha),
       latest.state === "closed",
       pr.head.sha,
+    );
+    // Save the commits before the hunks. If Biff stops in between, the next sync sees that this
+    // comparison's hunks are missing and saves both again.
+    await this.storage.serialize("review", async () =>
+      this.storage.db.transaction(() =>
+        storeOverview(this.storage.db, repo, { ...latest, savedCommits: commits }),
+      )(),
     );
     // A job that started during the reads above records the hunks itself.
     if (latestHunks && !this.jobClassifies(alias))
@@ -430,30 +460,11 @@ export class ThreadSync {
     return reviewReconciliation(this.storage, alias)?.state === "running";
   }
 
-  /** The hunks between two commits, from the cache when Biff has already read that comparison. */
-  async hunks(repo: string, base: string, head: string): Promise<CommentHunks> {
-    return (await this.comparison(repo, base, head)).hunks;
-  }
-
-  /** Cache immutable comparisons, not the PR overview, which changes; failed reads remain retryable. */
-  private comparison(
-    repo: string,
-    base: string,
-    head: string,
-    patch?: string,
-  ): Promise<{ patch: string; hunks: CommentHunks }> {
-    const key = `${repo.toLowerCase()}:${base}:${head}`;
-    let pending = this.patches.get(key);
-    if (!pending) {
-      pending = (
-        patch === undefined ? this.github.patch(repo, base, head) : Promise.resolve(patch)
-      ).then(async (patch) => ({ patch, hunks: await commentHunks(patch) }));
-      this.patches.set(key, pending);
-      void pending.catch(() => this.patches.delete(key));
-      // Comparisons are immutable, but a long-running service should not retain every historical diff.
-      if (this.patches.size > 30) this.patches.delete(this.patches.keys().next().value!);
-    }
-    return pending;
+  /** The PR's hunks between two commits, from SQLite when Biff saved that comparison, or from GitHub. */
+  async hunks(repo: string, number: number, base: string, head: string): Promise<CommentHunks> {
+    const review = queryReviewByAlias(this.storage.db, prAlias(repo, number));
+    const saved = review && readSavedPatch(this.storage, review.id, head, base);
+    return commentHunks(saved?.patch ?? (await this.github.patch(repo, base, head)));
   }
 }
 

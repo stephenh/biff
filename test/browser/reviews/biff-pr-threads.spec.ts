@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
+import type { FakePullRequest } from "../../fakes/FakeGitHub";
 import { filesFromPatch } from "../../fakes/FakeWorkingCopyProvider";
 import { failRequests, holdRequests, holdResponses } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
+import { syncPullRequest } from "../support/pullRequests";
 
 test.describe("Biff threads on a PR", () => {
   test.use({ viewport: { width: 1600, height: 1100 }, reducedMotion: "reduce" });
@@ -641,7 +643,7 @@ test.describe("Biff threads on a PR", () => {
     await page.locator('[data-biff-comment-preview][data-thread-type="ai"]').click();
     // When another push arrives
     await biff.fakes.pushes.create.mutate({ alias, files: filesFromPatch(demoPatch) });
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await syncPullRequest(biff, pr);
     await page.getByRole("status", { name: "PR update", exact: true }).waitFor();
     // Then the thread still says that it moved to the line on screen
     await expect(page.getByRole("button", { name: "Moved", exact: true })).toBeVisible();
@@ -821,12 +823,12 @@ const pr = { repo: "example/project", number: 12 };
 const head = "a".repeat(40);
 const base = "b".repeat(40);
 
-/** `demo.diff`, whose files are `src/reviews.ts`, `schema/review.graphql` and `settings.json`. */
+/** `demo.diff`, whose files are `src/reviews.ts`, `src/schema/review.graphql` and `src/settings.json`. */
 const demoPatch = readFileSync(new URL("../../fixtures/demo.diff", import.meta.url), "utf8");
 
-/** Insert a comment above the page size, moving the declaration from line 3 to line 4. */
-function movePageSize(biff: Biff) {
-  return biff.fakes.pushes.create.mutate({
+/** Push a comment above the page size, which moves the declaration from line 3 to 4, and sync it. */
+async function movePageSize(biff: Biff): Promise<FakePullRequest> {
+  const pushed = await biff.fakes.pushes.create.mutate({
     alias,
     files: {
       "src/reviews.ts": {
@@ -835,6 +837,8 @@ function movePageSize(biff: Biff) {
       },
     },
   });
+  await syncPullRequest(biff, pr);
+  return pushed;
 }
 
 /** Ask about the page size on line 3 of the original diff. */
@@ -868,13 +872,10 @@ async function createPullRequest(biff: Biff): Promise<void> {
 /**
  * Start the reader's Biff thread, "A private review note.", on line 3 of `src/reviews.ts`.
  *
- * The server classifies the PR's diff first, as it does when the reader opens it.
+ * Biff syncs the PR first, so its diff is saved and classified.
  */
 async function startThread(biff: Biff): Promise<string> {
-  await biff.api.pr.openDiff.query({ pr });
-  await expect
-    .poll(async () => (await biff.api.review.reconciliation.query({ review: pr })).state)
-    .toBe("ready");
+  await syncPullRequest(biff, pr);
   const discussion = await biff.api.review.createThread.mutate({
     review: pr,
     path: "src/reviews.ts",

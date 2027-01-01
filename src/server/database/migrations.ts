@@ -64,6 +64,14 @@ export const schemaMigrations: Migration[] = [
   { version: 64, apply: insights },
   // Older reviews can still group the last JSDoc paragraph with its declaration.
   { version: 65, apply: (db) => splitSavedHunks(db, "jsdoc") },
+  // The unchanged lines around each hunk of a PR's current diff; see `updatePrDiffText`. They start
+  // out NULL, so the next sync of each open PR fills them in.
+  {
+    version: 66,
+    apply: (db) =>
+      db.exec(`ALTER TABLE logical_hunks ADD COLUMN pr_context_before TEXT;
+        ALTER TABLE logical_hunks ADD COLUMN pr_context_after TEXT;`),
+  },
 ];
 
 /** Extend the thread kind constraint without replacing the table that owns all comment anchors. */

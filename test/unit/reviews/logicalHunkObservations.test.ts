@@ -72,6 +72,7 @@ describe("logicalHunkObservations", () => {
     await recordPullRequest(storage, reviewScope, [sha], false, sha);
     const github = {
       pullRequest: async () => review.pr,
+      comparison: async () => ({ before: "c".repeat(40), blobs: {} }),
       contents: async () => ({
         oldFile: { name: "example.ts", contents: "before\n" },
         newFile: { name: "example.ts", contents: content + "\n" },
@@ -79,7 +80,6 @@ describe("logicalHunkObservations", () => {
     };
     return recordPrHunks(
       storage,
-      github,
       github,
       reviewScope,
       "me",

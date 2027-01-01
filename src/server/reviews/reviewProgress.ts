@@ -6,8 +6,9 @@ import type { ReviewId, ReviewRef } from "../../shared/reviews/reviews";
 import type { Services } from "../daemon/services";
 import { readDiscussion } from "./reviewThreads";
 import { refreshConversation } from "../prs/conversationImport";
-import { reviewReconciliation, waitForReviewComparison } from "./reconciliationJobs";
+import { waitForReviewComparison } from "./reconciliationJobs";
 import { queryPrFileReviewed } from "../stores/logicalHunkStore";
+import { queryReconciledCursors } from "../stores/reviewStore";
 import { followUpHunk, followUps, followUpThread } from "./followUps";
 import { updateHunkApprovals } from "./logicalHunks";
 
@@ -152,14 +153,13 @@ async function pushFileViewed(
   const path = changes[0].identity.path;
   const storage = services.storage;
 
-  // Only the recorded comparison says which hunks count, so wait for the PR's job to record it.
-  // Skip when that job failed or recorded another head: the failure shows its own Retry in Activity,
-  // and a tab showing an older push has nothing to say about GitHub's diff. After a restart there
-  // is no job, and the viewer asks the reader to reopen the review.
+  // Only the recorded comparison says which hunks count, so wait for a running job to record it.
+  // Skip when Biff recorded another head, or none: a tab showing an older push has nothing to say
+  // about GitHub's diff, and a failed job shows its own Retry in Activity.
   const alias = reviewAlias(ref);
   await waitForReviewComparison(storage, alias).catch(() => {});
-  const job = reviewReconciliation(storage, alias);
-  if (job?.state !== "ready" || job.head !== head) return;
+  const recorded = queryReconciledCursors(storage.db, reviewId);
+  if (recorded?.prHead !== head || recorded.prBase === null) return;
   const reviewed = queryPrFileReviewed(storage.db, reviewId, path, head);
   if (!changes.some((change) => change.reviewed === reviewed)) return;
   await services.github.setFileViewed(ref.repo, ref.number, path, reviewed, head);

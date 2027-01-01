@@ -10,7 +10,7 @@ import {
 } from "../reviews/LocalDiscussion";
 import { ReloadButton } from "../ui/ReloadButton";
 import { usePullRequestDiscussion } from "../reviews/usePullRequestDiscussion";
-import { pullRequestSources, usePullRequestDiff } from "../prs/usePullRequestDiff";
+import { usePullRequestSources, usePullRequestDiff } from "../prs/usePullRequestDiff";
 import { PullRequestUpdateNotice } from "../prs/PullRequestUpdateNotice";
 import { ActivityIndicator } from "../resources/ActivityIndicator";
 import { useResource } from "../resources/resource";
@@ -145,8 +145,9 @@ function MobilePRContent(props: { title: string; pr: PullRequestRef; review: Pul
     head: data.pr.head.sha,
     snapshotId: `${data.pr.base.sha}:${data.pr.head.sha}`,
     patch: data.patch,
+    importLines: data.importLines,
     desktop: `/pr/${reviewAlias(pr)}`,
-    load: pullRequestSources(pr, data).loadDiffFiles,
+    load: usePullRequestSources(pr, data).loadDiffFiles,
   };
   return (
     <MobileReader

@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { ReviewedHunk } from "../../shared/reviews/logicalHunks";
 import type { Comparison, SeenHunks } from "../../shared/reviews/logicalHunkObservations";
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
+import type { HunkText, PatchHunk } from "../../shared/diffs/hunkText";
 import type { ReviewId } from "../../shared/reviews/reviews";
 import { queryReconciledCursors } from "./reviewStore";
 
@@ -22,6 +23,13 @@ interface LogicalHunkRow {
   since_review: "existing" | "new" | null;
   diff_text: string | null;
   seen_at: string | null;
+  /**
+   * The unchanged lines around a hunk of the PR's current diff, or "" when it has none.
+   *
+   * They're null when the hunk isn't in that diff, or Biff hasn't saved them yet.
+   */
+  pr_context_before: string | null;
+  pr_context_after: string | null;
 }
 
 /** The columns of a hunk row that make up its identity. */
@@ -54,6 +62,9 @@ export interface ObservedHunk {
   seenAt: string | null;
   diffText: string | null;
 }
+
+/** A hunk of a PR's saved diff, and whether it counts toward review progress. */
+export type SavedPatchHunk = PatchHunk & { reviewable: boolean };
 
 /** A hunk labeled new or existing since the reader's last review. */
 export interface SinceReviewHunk {
@@ -304,6 +315,74 @@ export function updateMissingDiffText(db: Database, id: string, diffText: string
   db.query("UPDATE logical_hunks SET diff_text=COALESCE(diff_text,?) WHERE id=?").run(diffText, id);
 }
 
+/**
+ * Save a hunk's text and the unchanged lines around it, as the PR's current diff shows them.
+ *
+ * It replaces text saved earlier. The hunk's hash ignores indentation, so a push that only indents
+ * the hunk keeps its row but changes its text. Without `before` and `after`, Biff can't rebuild the
+ * PR's patch from this hunk; see `queryPatchHunks`.
+ */
+export function updatePrDiffText(db: Database, id: string, text: HunkText): void {
+  db.query(
+    "UPDATE logical_hunks SET diff_text=?,pr_context_before=?,pr_context_after=? WHERE id=?",
+  ).run(text.diffText, text.before?.join("") ?? null, text.after?.join("") ?? null, id);
+}
+
+/**
+ * The hunks of the PR's diff from `base` to `head`, with the unchanged lines around them.
+ *
+ * It's undefined when Biff hasn't saved this whole diff. Line numbers come from this comparison's
+ * observations, because a hunk's own columns keep the lines where Biff first saw it. It skips hunks
+ * that appear only in the local checkout's diff, because jj can split a change differently from GitHub.
+ */
+export function queryPatchHunks(
+  db: Database,
+  reviewId: ReviewId,
+  head: string,
+  base: string,
+): SavedPatchHunk[] | undefined {
+  const cursors = queryReconciledCursors(db, reviewId);
+  if (cursors?.prHead !== head || cursors.prBase !== base) return;
+  const rows = db
+    .query<
+      Pick<LogicalHunkRow, "path" | "kind" | "pr_reviewable"> & {
+        diff_text: string | null;
+        pr_context_before: string | null;
+        pr_context_after: string | null;
+        observed_old: number | null;
+        observed_new: number | null;
+      },
+      [string, string, string, string]
+    >(`SELECT h.path,h.kind,h.pr_reviewable,h.diff_text,h.pr_context_before,h.pr_context_after,
+      o.old_line AS observed_old,o.new_line AS observed_new
+      FROM logical_hunks h LEFT JOIN logical_hunk_observations o ON o.logical_hunk_id=h.id
+        AND o.comparison_head_sha=? AND o.comparison_base_sha=?
+      WHERE h.review_id=? AND h.pr_head=?`)
+    .all(head, base, reviewId, head);
+  const hunks: SavedPatchHunk[] = [];
+  for (const row of rows) {
+    if (
+      row.diff_text === null ||
+      row.pr_context_before === null ||
+      row.pr_context_after === null ||
+      row.observed_old === null ||
+      row.observed_new === null
+    )
+      return;
+    hunks.push({
+      path: row.path,
+      ...(row.kind === "metadata" ? { kind: "metadata" as const } : {}),
+      diffText: row.diff_text,
+      oldLine: row.observed_old,
+      newLine: row.observed_new,
+      before: splitLines(row.pr_context_before),
+      after: splitLines(row.pr_context_after),
+      reviewable: Boolean(row.pr_reviewable),
+    });
+  }
+  return hunks;
+}
+
 /** Record whether a classified PR diff counts this hunk toward progress. */
 export function updatePrReviewable(db: Database, id: string, reviewable: boolean): void {
   db.query("UPDATE logical_hunks SET pr_reviewable=? WHERE id=?").run(Number(reviewable), id);
@@ -321,14 +400,14 @@ export function updatePresence(
   present: Set<string>,
   head: string,
 ): void {
-  // Which presence column this source owns.
+  // Which presence column this source owns. Only the PR's current diff needs unchanged lines.
   const column = source === "local" ? "local_head" : "pr_head";
+  const clear = source === "pr" ? ",pr_context_before=NULL,pr_context_after=NULL" : "";
   for (const row of queryLogicalHunks(db, reviewId)) {
     // Present hunks point at this head; every other hunk is gone from this source.
-    db.query(`UPDATE logical_hunks SET ${column}=? WHERE id=?`).run(
-      present.has(row.id) ? head : null,
-      row.id,
-    );
+    if (present.has(row.id))
+      db.query(`UPDATE logical_hunks SET ${column}=? WHERE id=?`).run(head, row.id);
+    else db.query(`UPDATE logical_hunks SET ${column}=NULL${clear} WHERE id=?`).run(row.id);
   }
   db.query(
     "UPDATE logical_hunks SET follow_up=0 WHERE review_id=? AND local_head IS NULL AND pr_head IS NULL",
@@ -497,9 +576,10 @@ export function updateSeenAt(db: Database, id: string, seenAt: string): void {
 }
 
 /**
- * Whether a hunk at this PR head lacks its text, or has no observation for this comparison.
+ * Whether a hunk at this PR head lacks its text or the unchanged lines around it, or has no
+ * observation for this comparison.
  *
- * Recording an already-fetched comparison again fills both in, without resetting progress.
+ * Recording the comparison again fills them in, without resetting progress.
  */
 export function queryNeedsHunkHistory(
   db: Database,
@@ -510,7 +590,7 @@ export function queryNeedsHunkHistory(
   return Boolean(
     db
       .query(`SELECT h.id FROM logical_hunks h WHERE h.review_id=? AND h.pr_head=?
-    AND (h.diff_text IS NULL OR NOT EXISTS (SELECT 1 FROM logical_hunk_observations o WHERE o.logical_hunk_id=h.id AND o.comparison_head_sha=? AND o.comparison_base_sha=?)) LIMIT 1`)
+    AND (h.diff_text IS NULL OR h.pr_context_before IS NULL OR NOT EXISTS (SELECT 1 FROM logical_hunk_observations o WHERE o.logical_hunk_id=h.id AND o.comparison_head_sha=? AND o.comparison_base_sha=?)) LIMIT 1`)
       .get(reviewId, head, head, base),
   );
 }
@@ -527,6 +607,11 @@ function queryHunkRowsWithContent(
       "SELECT * FROM logical_hunks WHERE review_id=? AND path=? AND hash=?",
     )
     .all(reviewId, path, hash);
+}
+
+/** Split saved text into lines that keep their line breaks. Empty text has no lines. */
+function splitLines(text: string): string[] {
+  return text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 }
 
 /** A saved row's hunk identity: path, hash, coordinates and duplicate flag, without the row's ID. */

@@ -26,6 +26,8 @@ export interface MobileDiff {
   head: string;
   snapshotId?: string;
   patch: string;
+  /** The patch's import lines, when the server already classified them; see `PullRequestDiff.importLines`. */
+  importLines?: Record<string, string[]>;
   desktop: string;
   load: FileDiffContentsLoader;
 }
@@ -59,7 +61,7 @@ function SnapshotReader(
   props: ReaderProps & { selected?: HunkIdentity; select(unit: HunkIdentity): void },
 ) {
   const diff = props.diff;
-  const [files] = useState(() => parsePatch(diff.patch));
+  const [files] = useState(() => parsePatch(diff.patch, diff.importLines));
   const [pickingFile, setPickingFile] = useState(false);
   const progress = useLogicalHunks(files, diff.review, diff.head);
   // The reader renders from the patch. Only ambiguous imports need full source.

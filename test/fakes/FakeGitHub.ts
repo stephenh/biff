@@ -430,21 +430,14 @@ export class FakeGitHub implements GitHubClient {
     return { before, blobs };
   }
 
-  /**
-   * The old and new files of one file in a diff, from `files`.
-   *
-   * The old side is the head's parent commit for a single-commit diff, and otherwise the merge
-   * base, as GitHub compares a PR. Text comes from `files`, then from `readFile`.
-   */
+  /** One file's text at `before` and at `head`, from `files`, then from `readFile`. */
   async contents(
     repo: string,
     head: string,
-    base: string,
+    before: string,
     path: string,
     oldPath: string,
-    single: boolean,
   ): Promise<DiffContents> {
-    const before = (await this.comparison(repo, head, base, single)).before;
     const pr = this.pullRequestWithCommit(repo, head);
     const oldContents = pr?.files[before]?.[oldPath] ?? (await this.readFile?.(before, oldPath));
     const newContents = pr?.files[head]?.[path] ?? (await this.readFile?.(head, path));
@@ -855,8 +848,10 @@ function currentDiff(pr: FakePullRequest): string {
 }
 
 /** The PR's REST metadata, as `GhClient.pullRequest` returns it. */
-function metadata(pr: FakePullRequest): PullRequest {
+function metadata(pr: FakePullRequest): PullRequest & { commits: number } {
   return {
+    // GitHub sends many fields that Biff doesn't declare. This one is a count, not a list.
+    commits: pr.commits.length,
     number: pr.summary.number,
     title: pr.summary.title,
     body: pr.body,

@@ -41,6 +41,12 @@ export interface PullRequest {
    */
   head: { sha: string; ref: string; repo?: { full_name: string } | null };
   base: { sha: string; ref: string };
+  /**
+   * The PR's commits at this head, oldest first. Only Biff's saved overview has them, from the sync
+   * that saved this head's diff. `PullRequestDiff` gives them to the browser. GitHub's own `commits`
+   * field is a count.
+   */
+  savedCommits?: Commit[];
 }
 export interface Commit {
   sha: string;
@@ -52,6 +58,14 @@ export interface PullRequestDiff {
   commits: Commit[];
   patch: string;
   commit: string;
+  /**
+   * The changed lines that belong to imports, by path, as `side:line`; see `ImportClassifiedFile`.
+   *
+   * It's undefined for one commit's diff, where the browser reads source to find the imports. It's
+   * empty for a whole diff that Biff hasn't classified yet.
+   * I.e. `{ "src/a.ts": ["LEFT:4", "RIGHT:4"] }`.
+   */
+  importLines?: Record<string, string[]>;
 }
 /** A PR's review and CI status for its current head, as Biff saved it from GitHub. */
 export interface PullRequestStatus {

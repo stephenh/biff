@@ -253,13 +253,13 @@ describe("githubClient", () => {
     const service = new GhClient(contextFixture);
 
     // When a renamed file's omitted context is requested
+    const { before } = await service.comparison("example/project", head, base, false);
     const result = await service.contents(
       "example/project",
       head,
-      base,
+      before,
       "new file.ts",
       "old file.ts",
-      false,
     );
 
     // Then each side uses its exact path and immutable comparison revision
@@ -330,14 +330,7 @@ describe("githubClient", () => {
     );
 
     // When its full source is loaded
-    const contents = await service.contents(
-      "example/project",
-      head,
-      base,
-      "file.ts",
-      "file.ts",
-      false,
-    );
+    const contents = await service.contents("example/project", head, commit, "file.ts", "file.ts");
 
     // Then the available source is retained with an empty old file
     expect(contents).toEqual({
@@ -353,14 +346,7 @@ describe("githubClient", () => {
     );
 
     // When its full source is loaded
-    const contents = await service.contents(
-      "example/project",
-      head,
-      base,
-      "file.ts",
-      "file.ts",
-      false,
-    );
+    const contents = await service.contents("example/project", head, commit, "file.ts", "file.ts");
 
     // Then the available source is retained with an empty new file
     expect(contents).toEqual({
@@ -376,7 +362,7 @@ describe("githubClient", () => {
     );
 
     // When full source is requested
-    const result = service.contents("example/project", head, base, "file.ts", "file.ts", false);
+    const result = service.contents("example/project", head, commit, "file.ts", "file.ts");
 
     // Then the failure is not treated as a deleted file
     await expect(result).rejects.toThrow("API rate limit exceeded");
@@ -392,7 +378,7 @@ describe("githubClient", () => {
     );
 
     // When full source is requested
-    const result = service.contents("example/project", head, base, "file.ts", "file.ts", false);
+    const result = service.contents("example/project", head, commit, "file.ts", "file.ts");
 
     // Then search can report the failure instead of indexing fake empty source
     await expect(result).rejects.toThrow("File not found on either side of this diff");
@@ -403,14 +389,7 @@ describe("githubClient", () => {
     const service = new GhClient(fileSourceFixture(new Error("gh: Not Found (HTTP 404)"), ""));
 
     // When source is loaded against that commit's parent
-    const contents = await service.contents(
-      "example/project",
-      head,
-      base,
-      "file.ts",
-      "file.ts",
-      true,
-    );
+    const contents = await service.contents("example/project", head, commit, "file.ts", "file.ts");
 
     // Then an empty successful response is distinct from missing source on both sides
     expect(contents).toEqual({
@@ -1222,21 +1201,6 @@ describe("githubClient", () => {
     expect(users).toEqual([{ login: "reviewer-hb", name: "Repository Reviewer" }]);
   });
 
-  test("a PR's file sources share one merge base read", async () => {
-    // Given GitHub's compare answer, which counts how often it is asked
-    const sources = fileSourceFixture("before\n", "after\n");
-    let compares = 0;
-    const service = new GhClient(async (args) => {
-      if (args[2].includes("/compare/")) compares++;
-      return sources(args);
-    });
-    // When the PR's source is loaded twice, as it is for each of a large PR's files
-    await service.contents("example/project", head, base, "file.ts", "file.ts", false);
-    await service.contents("example/project", head, base, "file.ts", "file.ts", false);
-    // Then GitHub resolves the merge base once
-    expect(compares).toBe(1);
-  });
-
   test("a comparison names each changed file's status and blob at head", async () => {
     // Given a compare answer with a changed file and a submodule that has no blob SHA
     const service = new GhClient(async () =>
@@ -1468,10 +1432,6 @@ async function trackedFixture(args: string[]): Promise<string> {
 /** Return immutable source or gh's stderr failures at the command boundary. */
 function fileSourceFixture(oldContents: string | Error, newContents: string | Error) {
   return async function run(args: string[]): Promise<string> {
-    if (args[2] === `repos/example/project/compare/${base}...${head}`)
-      return JSON.stringify({ merge_base_commit: { sha: commit } });
-    if (args[2] === `repos/example/project/commits/${head}`)
-      return JSON.stringify({ parents: [{ sha: commit }] });
     const contents =
       args[2] === `repos/example/project/contents/file.ts?ref=${commit}`
         ? oldContents

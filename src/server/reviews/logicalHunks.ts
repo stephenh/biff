@@ -21,9 +21,13 @@ import {
   queryReviewableHunkIds,
   queryReviewedHunks,
   storeHunkApproval,
+  updatePrDiffText,
   updatePrReviewable,
 } from "../stores/logicalHunkStore";
-import { insertHunkObservation } from "../stores/logicalHunkObservationStore";
+import {
+  insertHunkObservation,
+  upsertHunkObservation,
+} from "../stores/logicalHunkObservationStore";
 
 /** The review's approved hunks, read in the review queue, so earlier writes are visible. */
 export function hunkApprovals(storage: Storage, reviewId: ReviewId): Promise<ReviewedHunk[]> {
@@ -114,9 +118,12 @@ export function recordLatestHunks(
       const observedAt = new Date().toISOString();
       for (const hunk of hunks) {
         const id = upsertLogicalHunk(db, reviewId, hunk);
-        // With a base, record a full observation of this comparison. Without one,
-        // only keep the first text seen for the hunk.
-        if (hunk.text) {
+        // A PR's diff replaces the saved text and lines, because Biff rebuilds the PR's patch from
+        // them. Otherwise keep the first text and lines seen, and without a base, only the text.
+        if (hunk.text && source === "pr" && base !== undefined) {
+          updatePrDiffText(db, id, hunk.text);
+          upsertHunkObservation(db, id, head, base, hunk.text, observedAt);
+        } else if (hunk.text) {
           updateMissingDiffText(db, id, hunk.text.diffText);
           if (base !== undefined) insertHunkObservation(db, id, head, base, hunk.text, observedAt);
         }

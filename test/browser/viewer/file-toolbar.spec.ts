@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { expect, test, type Biff } from "../support/server";
+import { syncPullRequest } from "../support/pullRequests";
 
 test.describe("file-toolbar", () => {
   test.use({ reducedMotion: "reduce" });
@@ -65,6 +66,7 @@ test.describe("file-toolbar", () => {
       alias,
       files: { "first.ts": { after: "new();\n" }, "notes.md": { after: "Notes\n" } },
     });
+    await syncPullRequest(biff, { repo: "example/project", number: 12 });
     await openPage(page);
     await page.getByRole("button", { name: "Historical (1)" }).waitFor();
     await page.getByRole("button", { name: "File comments (1 unread)" }).waitFor();

@@ -126,10 +126,9 @@ export interface GitHubClient {
   contents(
     repo: string,
     head: string,
-    base: string,
+    before: string,
     path: string,
     oldPath: string,
-    single: boolean,
   ): Promise<DiffContents>;
   // Writes
   postComment(
@@ -211,8 +210,6 @@ export function overviewAndStatus(
 /** The GitHub client over `gh`, which uses gh's existing credentials, never browser tokens. */
 export class GhClient implements GitHubClient {
   private login?: Promise<string>;
-  /** Answers from `comparison`, by repository, head and base. */
-  private comparisons = new Map<string, Promise<Comparison>>();
   private gh: GhCommand;
   constructor(private run: RunCommand) {
     this.gh = new GhCommand(run);
@@ -603,44 +600,47 @@ export class GhClient implements GitHubClient {
   /**
    * The old side of an immutable PR or single-commit diff, and its changed files' blobs at head.
    *
-   * Both SHAs are immutable, so the answer never changes. It's cached because loading a large
-   * PR's sources asks once per file, and GitHub's compare answer carries the whole diff: 380 KB
-   * and about a second for a 64-file PR. The cache keeps the newest 64 comparisons.
+   * The old side is a commit's parent, or the commit where a PR forked from its base. GitHub lists
+   * at most 300 files in either answer, so a larger diff's other files have no blob. The answer
+   * carries the whole diff: 380 KB and about a second for a 64-file PR. So when you load several
+   * files of one diff, call this once and pass `before` to each `contents`.
    */
-  comparison(repo: string, head: string, base: string, single: boolean): Promise<Comparison> {
+  async comparison(repo: string, head: string, base: string, single: boolean): Promise<Comparison> {
     if (!/^[a-f0-9]{40}$/.test(head) || !/^[a-f0-9]{40}$/.test(base))
-      return Promise.reject(new Error("Invalid commit"));
+      throw new Error("Invalid commit");
 
-    // A single commit's old side is its parent, whatever the PR's base is.
-    const key = JSON.stringify([repo.toLowerCase(), head, single ? null : base]);
-    let comparison = this.comparisons.get(key);
-    if (comparison) return comparison;
-    comparison = this.readComparison(repo, head, base, single);
-    this.comparisons.set(key, comparison);
-    // Past 64 entries, drop the oldest, which is first in the Map's insertion order.
-    if (this.comparisons.size > 64) this.comparisons.delete(this.comparisons.keys().next().value!);
-    // A failed read leaves the cache, so the next request asks GitHub again.
-    void comparison.catch(() => {
-      if (this.comparisons.get(key) === comparison) this.comparisons.delete(key);
-    });
-    return comparison;
+    // A single commit compares against its first parent; a PR compares from where it forked.
+    const answer = single
+      ? await this.gh.get<{ parents: { sha: string }[]; files?: ComparedFile[] }>(
+          `${repoEndpoint(repo)}/commits/${head}`,
+        )
+      : await this.gh.get<{ merge_base_commit: { sha: string }; files?: ComparedFile[] }>(
+          `${repoEndpoint(repo)}/compare/${base}...${head}`,
+        );
+    const before = "parents" in answer ? answer.parents[0]?.sha : answer.merge_base_commit.sha;
+    if (!before) throw new Error("No parent for this commit");
+
+    // Keep only well-formed blob SHAs. Anything else, such as a submodule's empty SHA, gets no
+    // blob, and callers fall back to the whole comparison.
+    const blobs: Record<string, string> = {};
+    for (const file of answer.files ?? [])
+      if (/^[a-f0-9]{40}$/.test(file.sha ?? ""))
+        blobs[file.filename] = `${file.status}:${file.sha}`;
+    return { before, blobs };
   }
 
   /**
-   * Load the exact old/new files behind an immutable PR or single-commit diff.
+   * Load one file's text on both sides of a diff: `oldPath` at `before`, and `path` at `head`.
    *
-   * The old side resolves against the same immutable comparison the diff used. `FileSources`
-   * caches the answers; call it rather than this.
+   * `before` is the diff's old side, which `comparison` finds.
    */
   async contents(
     repo: string,
     head: string,
-    base: string,
+    before: string,
     path: string,
     oldPath: string,
-    single: boolean,
   ): Promise<DiffContents> {
-    const before = (await this.comparison(repo, head, base, single)).before;
     const [oldContents, newContents] = await Promise.all([
       this.fileContents(repo, before, oldPath),
       this.fileContents(repo, head, path),
@@ -670,37 +670,6 @@ export class GhClient implements GitHubClient {
       if (error instanceof Error && /\(HTTP 404\)/.test(error.message)) return undefined;
       throw error;
     }
-  }
-
-  /**
-   * Ask GitHub for a diff's old side and changed files: a commit's parent, or a PR's merge base.
-   *
-   * GitHub lists at most 300 files in either answer, so a larger diff's other files have no blob.
-   */
-  private async readComparison(
-    repo: string,
-    head: string,
-    base: string,
-    single: boolean,
-  ): Promise<Comparison> {
-    // A single commit compares against its first parent; a PR compares from where it forked.
-    const answer = single
-      ? await this.gh.get<{ parents: { sha: string }[]; files?: ComparedFile[] }>(
-          `${repoEndpoint(repo)}/commits/${head}`,
-        )
-      : await this.gh.get<{ merge_base_commit: { sha: string }; files?: ComparedFile[] }>(
-          `${repoEndpoint(repo)}/compare/${base}...${head}`,
-        );
-    const before = "parents" in answer ? answer.parents[0]?.sha : answer.merge_base_commit.sha;
-    if (!before) throw new Error("No parent for this commit");
-
-    // Keep only well-formed blob SHAs. Anything else, such as a submodule's empty SHA, gets no
-    // blob, and callers fall back to the whole comparison.
-    const blobs: Record<string, string> = {};
-    for (const file of answer.files ?? [])
-      if (/^[a-f0-9]{40}$/.test(file.sha ?? ""))
-        blobs[file.filename] = `${file.status}:${file.sha}`;
-    return { before, blobs };
   }
 
   /**

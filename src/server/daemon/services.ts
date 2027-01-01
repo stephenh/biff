@@ -8,7 +8,6 @@ import { withHeadObservations } from "../github/pullRequestHeads";
 import { Inbox } from "../prs/inbox/inbox";
 import { answerQuestion } from "../insights/insights";
 import { ManagedWorkingCopies } from "../workingCopies/managedWorkingCopies";
-import { FileSources } from "../prs/fileSources";
 import { PullRequestReads } from "../prs/prReads";
 import { PullRequestSync } from "../prs/prSync";
 import { RepositoryUsers } from "../prs/repositoryUsers";
@@ -24,7 +23,6 @@ export interface Services {
   /** The authenticated GitHub login, read once at startup; see `createServices`. */
   viewer: string;
   github: GitHubClient;
-  fileSources: FileSources;
   threadSync: ThreadSync;
   publication: Publication;
   repositoryUsers: RepositoryUsers;
@@ -65,21 +63,19 @@ export function createServices(
   const github = withHeadObservations(client, (alias, head, started) =>
     managedWorkingCopies.observeHead(alias, head, started),
   );
-  const fileSources = new FileSources(github);
   const workingCopies = new WorkingCopies(storage, undefined, options.workingCopyProvider);
-  const threadSync = new ThreadSync(storage, viewer, github, fileSources);
+  const threadSync = new ThreadSync(storage, viewer, github);
   const prSync = new PullRequestSync(storage, viewer, github, threadSync);
   const questionServices = { storage, github, threadSync, managedWorkingCopies };
   return {
     ...questionServices,
     viewer,
-    fileSources,
     publication: new Publication(storage, github),
     repositoryUsers: new RepositoryUsers(github, storage),
     workingCopies,
     agentSessions: new AgentSessions(storage),
     agentRuns: new AgentRuns(
-      { storage, threadSync, fileSources, workingCopies },
+      { storage, github, threadSync, workingCopies },
       options.executeTurn ?? ((turn) => answerQuestion(turn, questionServices)),
     ),
     prSync,

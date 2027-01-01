@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { activity } from "../fixtures/activity";
+import { syncPullRequest } from "../support/pullRequests";
 import { holdRequests } from "../support/requests";
 import { expect, test } from "../support/server";
 
@@ -116,12 +117,19 @@ test.describe("Review reconciliation", () => {
     const held = await holdRequests(page, "review.reconciliation");
     await page.goto("/pr/example/repo/1");
     await held.waitForHeld(1);
-    // And meanwhile a push arrives, and another reader opens the PR at its new head
+    // And meanwhile a push arrives, whose source GitHub is slow to send
+    await biff.fakes.githubHolds.create.mutate({ method: "contents", argument: "first.ts" });
     await biff.fakes.pushes.create.mutate({
       alias: "example/repo/1",
       files: { "first.ts": { before: "old\n", after: "newer\n" } },
     });
-    await biff.api.pr.openDiff.query({ pr: { repo: "example/repo", number: 1 } });
+    // And another reader opens the PR once Biff knows of the new head, but before it has saved the diff
+    const pr = { repo: "example/repo", number: 1 };
+    await biff.api.pr.overview.query({ pr, refresh: true });
+    await expect
+      .poll(async () => (await biff.api.pr.overview.query({ pr })).data?.head.sha)
+      .toBe("2".padStart(40, "c"));
+    await biff.api.pr.openDiff.query({ pr });
 
     // When the server answers the held status check with the newer head
     await held.release();
@@ -129,6 +137,28 @@ test.describe("Review reconciliation", () => {
     // Then the open diff still shows its code after Activity reports the push
     await activity(page, /Activity: .*attention/).waitFor();
     await expect(page.locator('[data-line][data-line-type="change-addition"]')).toHaveText("new");
+  });
+
+  test("a synced PR opens without a job or a download of its files", async ({ page, biff }) => {
+    // Given Biff synced a PR that the reader never opened
+    await biff.fakes.pullRequests.create.mutate({
+      alias: "example/repo/1",
+      files: { "first.ts": oneLineChange(), "second.ts": oneLineChange() },
+    });
+    await syncPullRequest(biff, { repo: "example/repo", number: 1 });
+    const polls = watchReconciliationPolls(page);
+    const downloads: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/trpc/pr.contents")
+        downloads.push(request.url());
+    });
+    // When the reader opens it and marks the first file reviewed
+    await page.goto("/pr/example/repo/1");
+    await page.getByLabel("File reviewed").click();
+    await expect(page.getByRole("img", { name: "1 of 2 files reviewed" })).toBeVisible();
+    // Then the page asked for neither
+    expect(polls.count).toBe(0);
+    expect(downloads).toEqual([]);
   });
 
   test("a local review has no server job to poll", async ({ page, biff }) => {

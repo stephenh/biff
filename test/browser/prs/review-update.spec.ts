@@ -3,6 +3,7 @@ import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { activity } from "../fixtures/activity";
 import { failRequests, holdRequests, holdResponses } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
+import { syncPullRequest } from "../support/pullRequests";
 
 test.describe("Review update notice", () => {
   test.use({ reducedMotion: "reduce" });
@@ -57,8 +58,9 @@ test.describe("Review update notice", () => {
     const check = await holdResponses(page, "pr.pendingReview");
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await check.answered;
-    // When someone pushes, and the reader returns to the tab before that answer arrives
+    // When Biff syncs a push, and the reader returns to the tab before that answer arrives
     await push(biff);
+    await syncPullRequest(biff, pr);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await check.release();
     // Then the tab checks again and offers the new commit
@@ -386,7 +388,8 @@ async function openBehind(page: Page, biff: Biff, update: () => Promise<unknown>
   await page.goto("/pr/example/repo/1");
   await Promise.all([loaded, held.waitForHeld(1)]);
   await update();
-  // The server's own draft read syncs thread attachments to GitHub's current comparison.
+  await syncPullRequest(biff, pr);
+  // The sync also moved the thread attachments to GitHub's current comparison.
   await expect
     .poll(async () => {
       const draft = await biff.api.pr.pendingReview.query({ pr });

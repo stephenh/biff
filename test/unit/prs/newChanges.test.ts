@@ -102,6 +102,7 @@ describe("newChanges", () => {
     );
     const remote = {
       pullRequest: async () => current.pr,
+      comparison: async () => ({ before: "c".repeat(40), blobs: {} }),
       contents: async () => ({
         oldFile: { name: "example.ts", contents: "before" },
         newFile: { name: "example.ts", contents: "after" },
@@ -109,7 +110,6 @@ describe("newChanges", () => {
     };
     await recordPrHunks(
       storage,
-      remote,
       remote,
       id,
       "me",

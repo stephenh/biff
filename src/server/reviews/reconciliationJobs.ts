@@ -78,6 +78,15 @@ export async function waitForReviewComparison(storage: Storage, alias: string): 
     throw new Error(job.status.error ?? "Could not prepare the review comparison");
 }
 
+/**
+ * Forget the alias's last job if it failed. Call this once a later sync has saved the diff.
+ *
+ * Otherwise `waitForReviewState` would keep throwing that job's error.
+ */
+export function forgetFailedReconciliation(storage: Storage, alias: string): void {
+  if (reviewReconciliation(storage, alias)?.state === "failed") jobs(storage).delete(alias);
+}
+
 /** Wait for every job to end, failed ones included, so the database can close. */
 export async function settleReviewReconciliations(storage: Storage): Promise<void> {
   await Promise.all([...jobs(storage).values()].map((job) => job.done));

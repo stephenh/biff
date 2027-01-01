@@ -25,10 +25,7 @@ export type DiscussionSource =
   | { alias: string; repo: string; number: number }
   | { alias: string; workingCopy: string };
 
-export type ThreadSources = Pick<
-  Services,
-  "storage" | "threadSync" | "fileSources" | "workingCopies"
->;
+export type ThreadSources = Pick<Services, "storage" | "github" | "threadSync" | "workingCopies">;
 
 /** A new Biff thread on lines of one side of a reviewed file, recorded against the comparison the reader saw. */
 export interface NewThread {
@@ -120,18 +117,18 @@ export async function prepareThread(
     // I.e. the reader comments on line 1, and a push moves that code to line 2.
     // The next `ThreadSync` refresh looks for the code in the newest diff and moves the thread.
     // Don't compare the base with the PR's current one, because a push to the base branch moves it.
-    const diff = await services.threadSync.hunks(source.repo, baseCommitId, commitId);
+    const diff = await services.threadSync.hunks(
+      source.repo,
+      source.number,
+      baseCommitId,
+      commitId,
+    );
     hunk = anchorComment(diff, { path, side, line, body: "" }, endLine).anchor;
     const file = diff.files.find((entry) => entry.name === path);
     if (!file) throw new Error("File is not in this PR diff");
-    contents = await services.fileSources.contents(
-      source.repo,
-      commitId,
-      baseCommitId,
-      path,
-      file.prevName ?? path,
-      false,
-    );
+    const github = services.github;
+    const { before } = await github.comparison(source.repo, commitId, baseCommitId, false);
+    contents = await github.contents(source.repo, commitId, before, path, file.prevName ?? path);
   }
 
   const anchor: ReviewThread["anchor"] = {
@@ -483,13 +480,18 @@ async function publishThread(thread: ReviewThread, pr: string, services: Service
           throw new Error(
             "This comment needs re-anchoring. It is still saved in Biff; choose its location on the current PR before publishing.",
           );
-        const contents = await services.fileSources.contents(
+        const comparison = await services.github.comparison(
           repo,
           current.head.sha,
           current.base.sha,
+          false,
+        );
+        const contents = await services.github.contents(
+          repo,
+          current.head.sha,
+          comparison.before,
           thread.anchor.path,
           thread.anchor.oldPath ?? thread.anchor.path,
-          false,
         );
         if (!attachment && fileHash(contents) !== thread.anchor.fileHash)
           throw new Error(

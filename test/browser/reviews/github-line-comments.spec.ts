@@ -1262,7 +1262,7 @@ const alias = "example/project/12";
 /** PR 12's head, where the fake GitHub records new line comments. */
 const head = "a".repeat(40);
 
-/** `demo.diff`, whose files are `src/reviews.ts`, `schema/review.graphql` and `settings.json`. */
+/** `demo.diff`, whose files are `src/reviews.ts`, `src/schema/review.graphql` and `src/settings.json`. */
 const demoPatch = readFileSync(new URL("../../fixtures/demo.diff", import.meta.url), "utf8");
 
 /** Open my PR 12, "Improve the viewer", whose one commit is `demo.diff`. */

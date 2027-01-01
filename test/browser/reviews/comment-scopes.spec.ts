@@ -77,7 +77,7 @@ test.describe("Comment scopes", () => {
 
     // Then the embedded thread identifies the commented GraphQL field
     await expect(page.locator(".comment-detail .comment-location")).toHaveText(
-      "schema/review.graphql:L6",
+      "src/schema/review.graphql:L6",
     );
   });
 
@@ -123,7 +123,7 @@ test.describe("Comment scopes", () => {
     await comment(biff, { body: "Selected file's comment.", ...onSchema });
     await comment(biff, {
       body: "Selected file's outdated comment.",
-      path: "schema/review.graphql",
+      path: "src/schema/review.graphql",
       originalLine: 2,
     });
     await page.goto("/pr/example/project/12/f/review.graphql");
@@ -174,7 +174,7 @@ test.describe("Comment scopes", () => {
 
     // Then each thread identifies its file and line, with the selected file first and orphaned files retained
     await expect(page.locator(".file-comment-path")).toHaveText([
-      "schema/review.graphql:L6",
+      "src/schema/review.graphql:L6",
       "src/reviews.ts:L3",
       "deleted.ts:L1",
     ]);
@@ -346,7 +346,7 @@ test.describe("Comment scopes", () => {
     await comment(biff, { body: "Open elsewhere.", ...onSchema });
     const resolvedElsewhere = await comment(biff, {
       body: "Resolved elsewhere.",
-      path: "schema/review.graphql",
+      path: "src/schema/review.graphql",
       line: 7,
     });
     for (const root of [resolvedHere, resolvedElsewhere])
@@ -408,14 +408,14 @@ test.describe("Comment scopes", () => {
 
 const alias = "example/project/12";
 
-/** `demo.diff`, whose files are `src/reviews.ts`, `schema/review.graphql` and `settings.json`. */
+/** `demo.diff`, whose files are `src/reviews.ts`, `src/schema/review.graphql` and `src/settings.json`. */
 const demoPatch = readFileSync(new URL("../../fixtures/demo.diff", import.meta.url), "utf8");
 
 /** Line 3 of `src/reviews.ts`, the PR's first file, where `PAGE_SIZE` changes. */
 const onReviews = { path: "src/reviews.ts", line: 3 };
 
-/** Line 6 of `schema/review.graphql`, the PR's second file, which adds `isDraft`. */
-const onSchema = { path: "schema/review.graphql", line: 6 };
+/** Line 6 of `src/schema/review.graphql`, the PR's second file, which adds `isDraft`. */
+const onSchema = { path: "src/schema/review.graphql", line: 6 };
 
 /** Open my PR 12, "Improve the viewer", whose one commit is `demo.diff`. */
 async function createPullRequest(biff: Biff): Promise<void> {

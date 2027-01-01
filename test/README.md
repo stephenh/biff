@@ -26,7 +26,7 @@ If you need your own database, GitHub client, viewer or managed working copies, 
 
 Use `FakeGitHub` from `fakes/FakeGitHub.ts` for GitHub. It holds PRs, commits, diffs, files, comments, reviews, threads and review requests as state. Its writes change that state, so a test asserts what GitHub ends up holding, not which `gh` arguments ran. Use `github.open("example/project/12", { head, patch, changedFiles: 1 })` for a one-file PR or `github.add(summary, activity, options)` for a custom summary and activity.
 
-Opening a PR diff starts background reconciliation. Set `changedFiles` to the number of files in the patch. If the count is missing or differs, Biff treats the diff as incomplete and skips classification for every hunk. Only files with changes that might belong to a multiline import need source text for classification. Supply those files by path in `files[base]` and `files[head]`.
+Biff saves a PR's diff when it syncs the PR, and opening the PR shows the saved diff. So after a push in a browser spec, call `syncPullRequest` before you expect the new code. Opening a PR that Biff hasn't synced reads GitHub, and starts background reconciliation. List the files in `patch` by path, as GitHub does, because the saved diff does too. Set `changedFiles` to the number of files in the patch. If the count is missing or differs, Biff treats the diff as incomplete, and neither classifies nor saves its hunks. Only files with changes that might belong to a multiline import need source text for classification. Supply those files by path in `files[base]` and `files[head]`.
 
 Only `unit/github/` drives `GhClient` and `GhCommand` through a scripted `gh` command, to check the real client's arguments and parsing.
 

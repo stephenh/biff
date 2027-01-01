@@ -81,7 +81,7 @@ test.describe("Published thread placement", () => {
 
 const alias = "example/project/12";
 
-/** `demo.diff`, whose files are `src/reviews.ts`, `schema/review.graphql` and `settings.json`. */
+/** `demo.diff`, whose files are `src/reviews.ts`, `src/schema/review.graphql` and `src/settings.json`. */
 const demoPatch = readFileSync(new URL("../../fixtures/demo.diff", import.meta.url), "utf8");
 
 /** Open my PR 12, "Improve the viewer", whose one commit is `demo.diff`. */

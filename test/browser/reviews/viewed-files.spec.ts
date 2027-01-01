@@ -5,6 +5,7 @@ import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { filesFromPatch } from "../../fakes/FakeWorkingCopyProvider";
 import { holdRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
+import { syncPullRequest } from "../support/pullRequests";
 
 test.describe("Viewed files", () => {
   test.use({ viewport: { width: 1600, height: 1100 }, reducedMotion: "reduce" });
@@ -162,7 +163,7 @@ test.describe("Viewed files", () => {
       "true",
     );
     await expect(page.getByLabel("Current file")).toHaveText("settings.json");
-    await expect.poll(() => viewedOnGitHub(biff, "settings.json")).toBe(true);
+    await expect.poll(() => viewedOnGitHub(biff, "src/settings.json")).toBe(true);
   });
 
   test("Shift+L advances through multiple files while their saves are pending", async ({
@@ -202,13 +203,13 @@ test.describe("Viewed files", () => {
     await page.keyboard.press("Shift+L");
     await held.waitForHeld(2);
     await held.release();
-    await viewedFile(page, "schema/review.graphql").waitFor({ state: "attached" });
+    await viewedFile(page, "src/schema/review.graphql").waitFor({ state: "attached" });
     await viewedFile(page, "src/reviews.ts").waitFor({ state: "attached" });
 
     // Then both previous files have their own saved GitHub marks
     await expect
       .poll(async () => (await biff.fakes.pullRequests.read.query({ alias })).viewed)
-      .toEqual({ "src/reviews.ts": true, "schema/review.graphql": true });
+      .toEqual({ "src/reviews.ts": true, "src/schema/review.graphql": true });
   });
 
   test("a failed background Viewed save can be retried from the next file", async ({
@@ -302,7 +303,7 @@ test.describe("Viewed files", () => {
 const alias = "example/project/12";
 const pr = { repo: "example/project", number: 12 };
 
-/** `demo.diff`, whose files are `src/reviews.ts`, `schema/review.graphql` and `settings.json`. */
+/** `demo.diff`, whose files are `src/reviews.ts`, `src/schema/review.graphql` and `src/settings.json`. */
 const demoFiles = filesFromPatch(
   readFileSync(new URL("../../fixtures/demo.diff", import.meta.url), "utf8"),
 );
@@ -337,10 +338,7 @@ async function viewedOnGitHub(biff: Biff, path: string): Promise<boolean | undef
  */
 async function approveFile(biff: Biff, path: string): Promise<void> {
   // The server only pushes Viewed marks once it has classified the PR's diff.
-  await biff.api.pr.openDiff.query({ pr });
-  await expect
-    .poll(async () => (await biff.api.review.reconciliation.query({ review: pr })).state)
-    .toBe("ready");
+  await syncPullRequest(biff, pr);
 
   const github = await biff.fakes.pullRequests.read.query({ alias });
   const files = parsePatchFiles(github.patch, undefined, true).flatMap((entry) => entry.files);

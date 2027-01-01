@@ -965,8 +965,9 @@ describe("reviewThreads", () => {
     ]);
   });
 
-  test("Biff can prepare a review when its cached diff is still current", async () => {
-    // Given Biff already loaded the comparison to locate a saved comment
+  test("Biff can prepare a review when its saved diff is still current", async () => {
+    // Given Biff saved the PR's diff when it located a saved comment
+    remote.changedFiles = 1;
     const sent = await threadSync.savePendingReview("example/project", 12, draft());
     // And GitHub stops serving diffs
     github.fail("patch", "Read diff: gh: HTTP 502");
@@ -981,7 +982,7 @@ describe("reviewThreads", () => {
   });
 
   test("a failed diff read reports why the review could not be prepared", async () => {
-    // Given Biff restarted with a saved comment and an empty comparison cache
+    // Given a saved comment on a PR whose diff Biff couldn't save, because GitHub didn't count its files
     const sent = await threadSync.savePendingReview("example/project", 12, draft());
     const restarted = testServices(storage, github);
     // And GitHub cannot supply the diff

@@ -3,7 +3,8 @@ import { parsePatchFiles } from "@pierre/diffs";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import type { CommentInput } from "../../support/testRouter";
-import { expect, type Biff } from "./server";
+import type { Biff } from "./server";
+import { syncPullRequest } from "./pullRequests";
 
 export const alias = "example/repo/1";
 const pr = { repo: "example/repo", number: 1 };
@@ -157,12 +158,9 @@ export async function approveHunk(biff: Biff, newLine: number, path?: string): P
   });
 }
 
-/** Load PR 1 as the reader's browser would, and wait until the server has classified its diff. */
+/** Have Biff sync PR 1, and wait until its diff is saved and classified. */
 async function loadReview(biff: Biff): Promise<void> {
-  await biff.api.pr.openDiff.query({ pr });
-  await expect
-    .poll(async () => (await biff.api.review.reconciliation.query({ review: pr })).state)
-    .toBe("ready");
+  await syncPullRequest(biff, pr);
 }
 
 /**

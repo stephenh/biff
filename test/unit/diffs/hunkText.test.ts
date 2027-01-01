@@ -6,7 +6,7 @@ import {
   identifyMetadata,
   identifyPatchUnits,
 } from "../../../src/shared/diffs/hunkIdentity";
-import { captureHunkTexts } from "../../../src/shared/diffs/hunkText";
+import { captureHunkTexts, renderPatch } from "../../../src/shared/diffs/hunkText";
 import { splitSemanticChanges } from "../../../src/shared/diffs/semanticChanges";
 
 describe("hunkText", () => {
@@ -184,6 +184,85 @@ describe("hunkText", () => {
       { diffText: "deleted file mode 100644\nindex e69de29..0000000\n", oldLine: 0, newLine: 0 },
     ]);
   });
+
+  test("rebuilds changes that share a section, and keeps distant ones apart", async () => {
+    // Given two changes with two unchanged lines between them, and a third one further down
+    const patch = textPatch(
+      "@@ -1,5 +1,7 @@\n top\n-a\n+A\n one\n two\n+b\n+c\n tail\n@@ -40,2 +42,1 @@\n near\n-gone\n",
+    );
+    // When Biff rebuilds the patch from its hunks
+    const rebuilt = await rebuild(patch);
+    // Then it has the same sections, and only the quoting of the paths differs
+    expect(rebuilt).toEqual(
+      patch.replace(
+        /diff --git .*\n--- .*\n\+\+\+ .*\n/,
+        'diff --git "a/example.ts" "b/example.ts"\n',
+      ),
+    );
+  });
+
+  test("rebuilds a replacement with several paragraphs as one section", async () => {
+    // Given a replacement whose additions have three paragraphs
+    const patch = textPatch("@@ -4,3 +4,6 @@\n-old\n-older\n+a\n+\n+b\n+\n+c\n tail\n");
+    // When Biff rebuilds the patch from the three hunks
+    const rebuilt = await rebuild(patch);
+    // Then the deletions come first again, in one section
+    expect(rebuilt.slice(rebuilt.indexOf("@@"))).toEqual(patch.slice(patch.indexOf("@@")));
+  });
+
+  test.each([
+    ["an insertion at the top of a file", textPatch("@@ -1,1 +1,2 @@\n+first\n second\n")],
+    [
+      "a new file with two paragraphs",
+      file("new file mode 100644", "@@ -0,0 +1,3 @@\n+a\n+\n+b\n"),
+    ],
+    ["a new executable", file("new file mode 100755", "@@ -0,0 +1 @@\n+a\n")],
+    ["an empty new file", file("new file mode 100644\nindex 0000000..e69de29", "")],
+    [
+      "a deleted file with two paragraphs",
+      file("deleted file mode 100644", "@@ -1,3 +0,0 @@\n-a\n-\n-b\n"),
+    ],
+    [
+      "a symlink replaced with a regular file",
+      file("deleted file mode 120000", "@@ -1 +0,0 @@\n-target\n\\ No newline at end of file\n") +
+        file("new file mode 100644", "@@ -0,0 +1 @@\n+content\n"),
+    ],
+    ["a pure rename", file("similarity index 100%\nrename from old.ts\nrename to file.ts", "")],
+    [
+      "a rename with an edit",
+      file(
+        "similarity index 90%\nrename from old.ts\nrename to file.ts\nindex 1111111..2222222 100644",
+        "@@ -1 +1 @@\n-a\n+b\n",
+      ),
+    ],
+    [
+      "a rename whose only edit was whitespace",
+      file(
+        "similarity index 90%\nrename from old.ts\nrename to file.ts\nindex 1111111..2222222 100644",
+        "",
+      ),
+    ],
+    ["a mode change", file("old mode 100644\nnew mode 100755", "")],
+    ["a binary change", file("index 1111111..2222222 100644\nBinary files differ", "")],
+    [
+      "a final line that gains its newline",
+      textPatch("@@ -1,2 +1,2 @@\n same\n-last\n\\ No newline at end of file\n+last!\n"),
+    ],
+    [
+      "an unchanged final line without a newline",
+      textPatch("@@ -1,2 +1,2 @@\n-a\n+b\n last\n\\ No newline at end of file\n"),
+    ],
+  ])("rebuilds %s", async (_, patch) => {
+    // Given the hunks and metadata that Biff saves for the patch
+    const original = await identifyPatchUnits(patch, "head");
+    // When Biff rebuilds the patch and parses it again
+    const rebuilt = await identifyPatchUnits(await rebuild(patch), "head");
+    // Then the same files have the same hunks, at the same lines
+    expect(rebuilt.files.map((entry) => [entry.name, entry.type, entry.prevName])).toEqual(
+      original.files.map((entry) => [entry.name, entry.type, entry.prevName]),
+    );
+    expect([...rebuilt.texts]).toEqual([...original.texts]);
+  });
 });
 
 /** Exercise the production parser, semantic boundaries, and identity matching before capture. */
@@ -200,4 +279,17 @@ async function capture(patch: string) {
 /** Wrap real unified hunk text in a regular file patch. */
 function textPatch(hunks: string, path = "example.ts"): string {
   return `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n${hunks}`;
+}
+
+/** Rebuild a patch from the hunks Biff saves for it. */
+async function rebuild(patch: string): Promise<string> {
+  const { texts } = await identifyPatchUnits(patch, "head");
+  return renderPatch(
+    [...texts].map((entry) => ({ ...entry[1], path: entry[0].path, kind: entry[0].kind })),
+  );
+}
+
+/** One `file.ts` entry with the given metadata lines and `@@` sections. */
+function file(metadata: string, sections: string): string {
+  return `diff --git a/file.ts b/file.ts\n${metadata}\n${sections}`;
 }
