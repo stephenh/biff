@@ -1,0 +1,181 @@
+/* Search floats above the review so opening it preserves the reading position. */
+.search-overlay {
+  position: fixed;
+  z-index: 50;
+  /* Start just below the 52px header, or below its row of icons in a narrow window. */
+  top: 56px;
+  right: 18px;
+  width: min(680px, calc(100vw - 36px));
+  max-height: calc(100dvh - 80px);
+  display: flex;
+  flex-direction: column;
+  padding: 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--popover-shadow);
+}
+.search-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--canvas);
+}
+.search-input:focus-within {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
+}
+.search-input input:not([type="range"]):not([type="checkbox"]) {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.search-input button {
+  border: 0;
+  background: transparent;
+  font-size: 24px;
+  padding: 0 4px;
+  color: #aaa;
+}
+.search-summary {
+  margin: 12px 4px;
+  color: #aaa;
+  font-size: 13px;
+}
+.search-results {
+  overflow: auto;
+  min-height: 0;
+}
+.search-results details {
+  margin-bottom: 14px;
+}
+.search-results summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.search-results summary::after {
+  content: "▸";
+  color: #999;
+}
+.search-results details[open] > summary::after {
+  content: "▾";
+}
+.search-results summary button {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  background: transparent;
+  border: 0;
+  padding: 8px 4px;
+  text-align: left;
+}
+.search-results strong {
+  flex-shrink: 0;
+  font-weight: 500;
+}
+.search-path {
+  color: #999;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search-count {
+  background: #2b2b30;
+  padding: 3px 7px;
+  border-radius: 6px;
+  color: #aaa;
+  font-size: 12px;
+}
+.search-result {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 4px;
+  border: 0;
+  background: transparent;
+  border-radius: 5px;
+  color: #aaa;
+}
+.search-result:hover,
+.search-results button:focus-visible {
+  background: var(--hover);
+  outline: 1px solid var(--border-strong);
+}
+.search-result code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+  font-family: var(--biff-code-font);
+  font-size: 13px;
+}
+.search-line-number {
+  min-width: 32px;
+  text-align: right;
+  font-size: 11px;
+  color: #888;
+}
+/* Shade changed lines like the diff, lightly enough that the match highlight still stands out. */
+.search-result-added {
+  background: rgb(46 160 67 / 0.12);
+}
+.search-result-added .search-line-number {
+  color: #6caa87;
+}
+.search-result-removed {
+  background: rgb(248 81 73 / 0.12);
+}
+.search-result-removed .search-line-number {
+  color: #e5848a;
+}
+.search-hidden {
+  margin-left: auto;
+  font-size: 10px;
+  color: #999;
+}
+.search-overlay mark {
+  background: #505055;
+  color: #fff;
+  border-radius: 3px;
+}
+.file-find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-strong);
+  background: var(--surface);
+}
+.file-find-input {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 180px;
+}
+.file-find-input input {
+  flex: 1;
+  min-width: 0;
+}
+.file-find-status,
+.file-find-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+.file-find-note {
+  flex-basis: 100%;
+}
