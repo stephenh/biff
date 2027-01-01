@@ -397,7 +397,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     selectedLocation,
   );
   // Cursor movement must not reclassify every file in a large review.
-  const { reviewableHunks, totalReviewedHunks, reviewedPaths, byFile } = useMemo(() => {
+  const { reviewableHunks, totalReviewedHunks, reviewedFileCount, byFile } = useMemo(() => {
     const groups = files.map((entry) => importGroups(entry, sources.contentsOf(entry)));
     return viewerProgress(files, groups, props.review ? progress : undefined);
   }, [files, sources.version, alias, progress.hunks, progress.metadata, progress.reviewed]);
@@ -407,7 +407,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
     total: fileHunkCount,
     complete: isFileReviewed,
   } = byFile[index];
-  const reviewedFileCount = reviewedPaths.size;
   const followUpTargets = useMemo(
     () => placeFollowUps(followUps.items, progress.hunks, files),
     [followUps.items, progress.hunks, files],
@@ -903,7 +902,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
 
     // Explicit file URLs win over resuming elsewhere, but can still resume a hunk in that file.
     const stop = initialReviewStop({
-      reviewed: files.map((entry) => reviewedPaths.has(entry.name)),
+      reviewed: byFile.map((entry) => entry.complete),
       hunks: reviewableHunks,
       routeFile: opening.routeFile === undefined ? undefined : index,
       needsReview: (entry) => !progress.reviewed(entry),
@@ -1532,7 +1531,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
               <FileRail
                 entries={entries}
                 index={index}
-                reviewedPaths={reviewedPaths}
+                progress={byFile}
                 unreadThreads={unreadThreadsByFile}
                 onSelect={jumpToFile}
                 onPickFile={touch ? () => setFilePicker("browse") : undefined}
@@ -1793,7 +1792,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
             touch={filePicker === "browse"}
             files={files}
             index={index}
-            reviewedPaths={reviewedPaths}
             hunkProgress={props.review ? byFile : undefined}
             progressReady={!props.review || progress.ready}
             onSelect={jumpToFile}

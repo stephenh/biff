@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../support/server";
 import { holdRequests } from "../support/requests";
@@ -392,6 +393,47 @@ test.describe("Touch review", () => {
       "true",
     );
   });
+
+  test("the mobile reader shows distinct mode changes for a deletion and its replacement", async ({
+    page,
+    biff,
+  }) => {
+    // Given Git replaces an executable with a symlink
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { a: { before: "echo hello\n", after: "target\n" } },
+      patch: readFileSync(new URL("../../fixtures/type-change.patch", import.meta.url), "utf8"),
+    });
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    // When the reviewer opens the review
+    await page.goto(`/mobile/${session.id}`);
+    // Then the deletion and replacement each show their own mode
+    await expect(page.locator(".mobile-edit article > pre")).toHaveText([
+      "deleted file mode 100755",
+      "new file mode 120000",
+    ]);
+  });
+
+  test("the mobile picker separates text and shares metadata at the same path", async ({
+    page,
+    biff,
+  }) => {
+    // Given the reader approves the executable's deletion
+    await biff.fakes.workingCopies.create.mutate({
+      id: "fixture",
+      files: { a: { before: "echo hello\n", after: "target\n" } },
+      patch: readFileSync(new URL("../../fixtures/type-change.patch", import.meta.url), "utf8"),
+    });
+    const session = await biff.fakes.agentSessions.create.mutate({ workingCopy: "fixture" });
+    await page.goto(`/mobile/${session.id}`);
+    await page.getByRole("button", { name: "Approve hunk" }).tap();
+    // When the reader opens the picker from the new symlink
+    await page.getByRole("button", { name: "Go to file" }).tap();
+    // Then each entry counts its own text and both metadata changes
+    await expect(page.getByRole("option")).toHaveText([/1\/3/, /0\/3/]);
+    await expect(page.getByRole("option").last()).toHaveAttribute("aria-selected", "true");
+  });
+
   test("the file picker shows unfinished files first with their hunk counts", async ({
     page,
     biff,

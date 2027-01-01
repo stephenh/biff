@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { viewerProgress } from "../../../src/client/viewer/viewerProgress";
 import { identifyPatchUnits } from "../../../src/shared/diffs/hunkIdentity";
 import { findImportGroups } from "../../../src/shared/diffs/importGroups";
@@ -37,7 +38,7 @@ diff --git a/b.ts b/b.ts
       { hunks: patch.hunks.slice(0, 2), reviewed: 1, total: 2, complete: false },
       { hunks: [patch.hunks[2]], reviewed: 1, total: 1, complete: true },
     ]);
-    expect(result.reviewedPaths).toEqual(new Set(["b.ts"]));
+    expect(result.reviewedFileCount).toBe(1);
   });
 
   test("requires separate approval for a rename even after all text changes are approved", async () => {
@@ -62,7 +63,7 @@ rename to new.ts
     });
     // Then the hunk count is complete but the file still needs review
     expect(result.byFile[0]).toMatchObject({ reviewed: 1, total: 1 });
-    expect(result.reviewedPaths.size).toBe(0);
+    expect(result.reviewedFileCount).toBe(0);
   });
 
   test("marks metadata-only files complete when the reader approves their changes", async () => {
@@ -83,7 +84,7 @@ new mode 100755
       reviewed: (unit) => unit.path === "b.sh",
     });
     // Then only b.sh is complete and neither file contributes to the text count
-    expect(result.reviewedPaths).toEqual(new Set(["b.sh"]));
+    expect(result.byFile.map((entry) => entry.complete)).toEqual([false, true]);
     expect(result.reviewableHunks).toEqual([]);
     expect(result.totalReviewedHunks).toBe(0);
   });
@@ -97,7 +98,7 @@ new mode 100755
       reviewed: (unit) => unit.kind !== "metadata" || unit === patch.metadata[1],
     });
     // Then the missing approval keeps both entries open
-    expect(result.reviewedPaths.size).toBe(0);
+    expect(result.reviewedFileCount).toBe(0);
     expect(result.byFile.map((entry) => entry.complete)).toEqual([false, false]);
   });
 
@@ -109,9 +110,18 @@ new mode 100755
       ...patch,
       reviewed: (unit) => unit !== patch.hunks[0],
     });
-    // Then the symlink counts toward reviewed paths but only its toggle shows complete
-    expect(result.reviewedPaths).toEqual(new Set(["a"]));
+    // Then only the symlink counts as complete
+    expect(result.reviewedFileCount).toBe(1);
     expect(result.byFile.map((entry) => entry.complete)).toEqual([false, true]);
+  });
+
+  test("counts both entries when the reader finishes a file type change", async () => {
+    // Given Git replaces an executable with a symlink
+    const patch = await identifyPatchUnits(typeChange, "head");
+    // When the reader approves both entries
+    const result = viewerProgress(patch.files, [[], []], { ...patch, reviewed: () => true });
+    // Then both entries count toward file progress
+    expect(result.reviewedFileCount).toBe(2);
   });
 
   test("finishes import-only and auto-reviewed files without counting their hunks", async () => {
@@ -145,7 +155,7 @@ new mode 100755
     );
     // Then neither file needs manual approval
     expect(result.reviewableHunks).toEqual([]);
-    expect(result.reviewedPaths).toEqual(new Set(["a.ts", "metadata.ts"]));
+    expect(result.byFile.map((entry) => entry.complete)).toEqual([true, true]);
   });
 
   test("leaves all files unmarked when viewing an individual commit", () => {
@@ -154,20 +164,11 @@ new mode 100755
     // When the viewer has no saved progress
     const result = viewerProgress(files, [[], []], undefined);
     // Then even generated files have no review status
-    expect(result.reviewedPaths.size).toBe(0);
+    expect(result.byFile.map((entry) => entry.complete)).toEqual([false, false]);
   });
 });
 
-const typeChange = `diff --git a/a b/a
-deleted file mode 100755
---- a/a
-+++ /dev/null
-@@ -1 +0,0 @@
--echo hello
-diff --git a/a b/a
-new file mode 120000
---- /dev/null
-+++ b/a
-@@ -0,0 +1 @@
-+target
-`;
+const typeChange = readFileSync(
+  new URL("../../fixtures/type-change.patch", import.meta.url),
+  "utf8",
+);

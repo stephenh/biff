@@ -8,7 +8,7 @@ interface ViewerProgress {
   reviewableHunks: RenderedHunk[];
   totalReviewedHunks: number;
   byFile: { hunks: RenderedHunk[]; reviewed: number; total: number; complete: boolean }[];
-  reviewedPaths: Set<string>;
+  reviewedFileCount: number;
 }
 
 /** Count text hunks and mark complete files. Individual commits have no review, so leave every file unmarked. */
@@ -27,7 +27,7 @@ export function viewerProgress(
     byFile,
     reviewableHunks: [],
     totalReviewedHunks: 0,
-    reviewedPaths: new Set(),
+    reviewedFileCount: 0,
   };
   if (!progress) return result;
 
@@ -43,19 +43,27 @@ export function viewerProgress(
     }
   }
 
-  // Git can delete an executable and add a symlink at the same path. Both entries need
-  // every metadata approval for that path, but each toggle counts only its own text hunks.
-  const metadata = new Map<string, HunkIdentity[]>();
-  for (const unit of progress.metadata) {
-    const units = metadata.get(unit.path);
-    if (units) units.push(unit);
-    else metadata.set(unit.path, [unit]);
-  }
+  const metadata = metadataByPath(progress.metadata);
   for (const [index, file] of files.entries()) {
     const counts = byFile[index];
     if (counts.reviewed !== counts.total) continue;
     counts.complete = fileReviewed(file.name, metadata.get(file.name) ?? [], progress.reviewed);
-    if (counts.complete) result.reviewedPaths.add(file.name);
+    if (counts.complete) result.reviewedFileCount++;
   }
   return result;
+}
+
+/**
+ * Group metadata units by path so every diff entry at that path shares them.
+ *
+ * I.e. when Git replaces an executable with a symlink, both entries require both mode approvals.
+ */
+export function metadataByPath(changes: HunkIdentity[]): Map<string, HunkIdentity[]> {
+  const metadata = new Map<string, HunkIdentity[]>();
+  for (const unit of changes) {
+    const units = metadata.get(unit.path);
+    if (units) units.push(unit);
+    else metadata.set(unit.path, [unit]);
+  }
+  return metadata;
 }

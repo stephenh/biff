@@ -28,6 +28,15 @@ export interface RenderedHunk extends HunkIdentity {
   selected: number;
 }
 
+/**
+ * A metadata unit in the displayed diff. Entries at the same path share approvals, but
+ * `fileIndex` tells `captureHunkTexts` which entry supplies this unit's mode or rename lines.
+ */
+export interface RenderedMetadata extends HunkIdentity {
+  kind: "metadata";
+  fileIndex: number;
+}
+
 /** Mixed edits still count: every changed row must belong to an import region to exclude the hunk. */
 export function isImportOnly(hunk: RenderedHunk, groups: ImportGroup[]): boolean {
   for (let row = hunk.start; row <= hunk.end; row++) {
@@ -146,17 +155,18 @@ export async function identifyHunks(files: FileDiffMetadata[]): Promise<Rendered
 export async function identifyMetadata(
   files: FileDiffMetadata[],
   head?: string,
-): Promise<HunkIdentity[]> {
-  const selected = files.filter((file) => {
-    return Boolean(
+): Promise<RenderedMetadata[]> {
+  const selected = files.flatMap((file, fileIndex) => {
+    const hasMetadata =
       file.prevName ||
       file.prevMode ||
       !file.hunks.length ||
-      ((file.type === "new" || file.type === "deleted") && file.mode && file.mode !== "100644"),
-    );
+      ((file.type === "new" || file.type === "deleted") && file.mode && file.mode !== "100644");
+    return hasMetadata ? [{ file, fileIndex }] : [];
   });
   return Promise.all(
-    selected.map(async (file) => {
+    selected.map(async (entry) => {
+      const { file, fileIndex } = entry;
       // Text changes must not invalidate approval of an unchanged rename or executable bit.
       const blobs = file.hunks.length
         ? undefined
@@ -173,6 +183,7 @@ export async function identifyMetadata(
       );
       return {
         path: file.name,
+        fileIndex,
         kind: "metadata" as const,
         hash: Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join(
           "",

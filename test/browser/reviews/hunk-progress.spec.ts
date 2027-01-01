@@ -7,6 +7,56 @@ import { expect, test, type Biff } from "../support/server";
 test.describe("Hunk progress", () => {
   test.use({ viewport: { width: 1600, height: 1100 }, reducedMotion: "reduce" });
 
+  test("reviewing a replacement leaves the deleted file open at the same path", async ({
+    page,
+    biff,
+  }) => {
+    // Given Git replaces an executable with a symlink
+    await biff.fakes.workingCopies.create.mutate({
+      id: "project",
+      files: { a: { before: "echo hello\n", after: "target\n" } },
+      patch: readFileSync(new URL("../../fixtures/type-change.patch", import.meta.url), "utf8"),
+    });
+    await page.goto("/workspaces/project");
+    await page.getByRole("button", { name: "Open a", exact: true }).click();
+    // When the reader approves the symlink
+    const toggle = page.getByRole("button", { name: "File reviewed", exact: true });
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    // Then only the symlink has a review mark in the rail and picker
+    await expect(page.locator(".current-file .viewed-file")).toHaveCount(1);
+    await expect(page.locator(".file-neighbor .viewed-file")).toHaveCount(0);
+    await expect(page.getByRole("img", { name: "1 of 2 files reviewed" })).toBeVisible();
+    await page.keyboard.press("Control+p");
+    const options = page.getByRole("listbox").getByRole("option");
+    await expect(options).toHaveCount(2);
+    await expect(options.first().getByLabel("Reviewed", { exact: true })).toHaveCount(0);
+    await expect(options.last().getByLabel("Reviewed", { exact: true })).toHaveCount(1);
+    await options.first().click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await toggle.click();
+    await expect(page.getByRole("img", { name: "2 of 2 files reviewed" })).toBeVisible();
+  });
+
+  test("reopening a review selects the unfinished entry at the same path", async ({
+    page,
+    biff,
+  }) => {
+    // Given the reader approved the deletion but has yet to review the new symlink
+    await biff.fakes.workingCopies.create.mutate({
+      id: "project",
+      files: { a: { before: "echo hello\n", after: "target\n" } },
+      patch: readFileSync(new URL("../../fixtures/type-change.patch", import.meta.url), "utf8"),
+    });
+    await page.goto("/workspaces/project");
+    await page.getByRole("button", { name: "File reviewed", exact: true }).click();
+    await expect.poll(() => approvalCount(biff)).toBe(3);
+    // When the reader reopens the review without a file suffix
+    await page.goto("/workspaces/project");
+    // Then the viewer resumes at the symlink
+    await expect(page.locator(".current-file").getByLabel("Added file")).toBeVisible();
+  });
+
   test("Space saves the current edit and advances to the next unreviewed hunk", async ({
     page,
     biff,
@@ -232,6 +282,35 @@ test.describe("Hunk progress", () => {
     await expect
       .poll(() => pickerProgress(page))
       .toEqual(["1 of 2 hunks reviewed", "0 of 3 hunks reviewed"]);
+  });
+
+  test("the picker lists a pending mode change before a completed file", async ({ page, biff }) => {
+    // Given the reader approves the first file and the second only changes permissions
+    await biff.fakes.workingCopies.create.mutate({
+      id: "project",
+      files: {
+        "a.ts": { before: "old\n", after: "new\n" },
+        "run.sh": { before: "echo ok\n", after: "echo ok\n" },
+      },
+      patch: `diff --git a/a.ts b/a.ts
+--- a/a.ts
++++ b/a.ts
+@@ -1 +1 @@
+-old
++new
+diff --git a/run.sh b/run.sh
+old mode 100644
+new mode 100755
+`,
+    });
+    await page.goto("/workspaces/project");
+    const toggle = page.getByRole("button", { name: "File reviewed", exact: true });
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    // When the reader opens the picker
+    await page.keyboard.press("Control+p");
+    // Then the pending mode change comes first even though it has no text hunks
+    await expect(page.getByRole("listbox").getByRole("option")).toHaveText([/run\.sh/, /a\.ts/]);
   });
 
   test("filtering the file picker keeps progress attached to its original file", async ({
