@@ -1,9 +1,50 @@
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import { hunkLineCounts } from "../../shared/diffs/hunkText";
-import type { Comparison } from "../../shared/progress/hunkHistory";
+import type { Comparison, HunkHistory, SeenHunks } from "../../shared/progress/hunkHistory";
 import type { ReviewId } from "../../shared/reviews/reviews";
-import { queryObservedHunks, updateSeenAt, type ObservedHunk } from "../stores/logicalHunkStore";
+import { approvedPredecessors } from "./approvedPredecessors";
+import { queryComparisonHunks, queryHunkHistory } from "../stores/logicalHunkObservationStore";
+import {
+  querySeenHunks,
+  queryObservedHunks,
+  updateSeenAt,
+  type ObservedHunk,
+} from "../stores/logicalHunkStore";
 import type { Storage } from "../database/storage";
+
+/** Return every hunk the reader has seen in this review and mark which ones appear in this comparison. */
+export function seenHunks(
+  storage: Storage,
+  reviewId: ReviewId | undefined,
+  comparison: Comparison,
+): SeenHunks {
+  return reviewId ? querySeenHunks(storage.db, reviewId, comparison) : { ...comparison, hunks: [] };
+}
+
+/** Match current hunks to earlier approvals, including seen versions only when the viewer requests them. */
+export function filePredecessors(
+  storage: Storage,
+  reviewId: ReviewId | undefined,
+  input: Comparison & { path: string; includeSeen?: boolean },
+): ReturnType<typeof approvedPredecessors> {
+  if (!reviewId) return [];
+  const rows = queryComparisonHunks(storage.db, reviewId, input.path, input, input.includeSeen);
+  return approvedPredecessors(rows);
+}
+
+/**
+ * Return history only for hunks the reader has seen that are absent from the displayed comparison.
+ * Without a comparison, use the latest recorded PR diff to determine which hunks are absent.
+ */
+export function historicalHunks(
+  storage: Storage,
+  reviewId: ReviewId | undefined,
+  path: string,
+  comparison?: Comparison,
+): HunkHistory {
+  if (!reviewId) return { observations: [], missing: 0 };
+  return queryHunkHistory(storage.db, reviewId, path, comparison);
+}
 
 /**
  * Record when the reader first saw a hunk, and return that time.
