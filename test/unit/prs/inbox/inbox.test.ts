@@ -100,6 +100,24 @@ describe("Inbox", () => {
     expect(inbox.list("requested").version).toEqual(before);
   });
 
+  test("polling an unchanged inbox leaves the database untouched", async () => {
+    // Given a PR that merged eight days ago
+    await inbox.refresh("requested");
+    merged(now - 8 * day);
+    // And an open PR
+    source.add({ ...row, number: 2 }, activity);
+    await inbox.refresh("requested");
+    await inbox.refresh("authored");
+    // And Biff has archived the merged PR
+    expect(inbox.list("requested", false).prs.map((pr) => pr.number)).toEqual([2]);
+    const changes = storage.db.query("SELECT total_changes()");
+    const before = changes.get();
+    // When the browser polls again
+    inbox.list("requested", false);
+    // Then Biff writes neither PR
+    expect(changes.get()).toEqual(before);
+  });
+
   test("a change to one PR changes the list's version", async () => {
     // Given a synced list
     await inbox.refresh("requested");
@@ -1718,17 +1736,20 @@ describe("Inbox", () => {
   });
 
   test("reopening an automatically archived PR takes it out of the archive", async () => {
-    // Given a requested PR that merged eight days ago and archived itself
+    // Given Biff archived a PR eight days after it closed
     await inbox.refresh("requested");
-    merged(now - 8 * day);
+    onGitHub.state = "CLOSED";
+    onGitHub.closedAt = new Date(now - 8 * day).toISOString();
+    onGitHub.discoverable = false;
     await inbox.refresh("requested");
+    expect(inbox.list("requested", false).prs).toEqual([]);
     // And GitHub reopens it
     onGitHub.state = "OPEN";
     onGitHub.closedAt = null;
     // When the queue refreshes
     await inbox.refresh("requested", true);
-    // Then the PR is no longer archived
-    expect(inbox.list("requested").prs[0].autoArchivedAt).toBeUndefined();
+    // Then the first poll shows the PR even with archived PRs hidden
+    expect(inbox.list("requested", false).prs).toMatchObject([{ id, autoArchivedAt: undefined }]);
   });
 
   /** Hold the next discovery after it reads GitHub, until `release`; `started` resolves then. */

@@ -76,17 +76,20 @@ export class Inbox {
    */
   list(tab: InboxTab, includeArchived = true): InboxList {
     const saved = queryInboxQueue(this.db, tab);
-    const remembered = queryTrackedPrs(this.db, tab);
-    this.archiveEligible(remembered);
-    this.sync.refreshStaleTabs();
     const ids = saved ? queryQueuedPrIds(this.db, saved.id) : [];
-    // List every PR the tab tracks, not only the last search's, so older PRs stay searchable.
+    const prs = this.db.transaction(() => {
+      const tracked = new Map(queryTrackedPrs(this.db, tab).map((row) => [row.id, row]));
+      // Keep GitHub's search order, then append other tracked PRs so they stay searchable.
+      const items: InboxPR[] = [];
+      for (const id of new Set([...ids, ...tracked.keys()])) {
+        const item = this.item(id, tracked.get(id), includeArchived);
+        if (item) items.push(item);
+      }
+      return items;
+    })();
+    this.sync.refreshStaleTabs();
     const contents = {
-      prs: [...new Set([...ids, ...remembered.map((row) => row.id)])]
-        // Building a PR takes several queries, so leave out the archived ones first.
-        .filter((id) => includeArchived || !isArchived(this.archiveState(id)))
-        .map((id) => this.item(id))
-        .filter((pr): pr is InboxPR => Boolean(pr)),
+      prs,
       truncated: ids.length >= 100,
       preferences: this.preferences(tab),
     };
@@ -223,7 +226,8 @@ export class Inbox {
   }
 
   /**
-   * One PR as the inbox lists it, built from what Biff saved; undefined when the PR isn't saved.
+   * Return undefined if Biff hasn't saved the PR or the caller excludes archived PRs and this PR is archived.
+   * Only the tab that tracks the PR passes `trackedInTab` and updates its automatic archive time.
    *
    * - `status` adds the reader's own state to GitHub's saved status: whether they approved or
    *   requested changes, whether GitHub asks them to review again after approving, and new changes.
@@ -234,15 +238,39 @@ export class Inbox {
    *   review handed it back to the author.
    * - `shipped` holds for a merged Needs Review PR that merged before the reader reviewed it or
    *   cleared their follow-ups, until they review it; see `saveMissedReview`.
-   * - `autoArchivedAt` is hidden while a manual restore lasts; see `archiveState`.
+   * - Biff omits `autoArchivedAt` while a manual restore lasts.
    *
    * I.e. take an open PR that requests the reader's review and has unread replies in two threads.
    * It lists with `needsReview: true` and `unreadThreads: 2`, and isn't waiting on its author.
    */
-  private item(id: string): InboxPR | undefined {
+  private item(
+    id: string,
+    trackedInTab?: InboxTrackedPrRow,
+    includeArchived = true,
+  ): InboxPR | undefined {
     const row = queryPullRequestRow(this.db, id);
     if (!row) return;
-    const status = queryPullRequestStatus(this.db, id, this.viewer);
+    // An action or a search result from another tab still needs the original tab's saved state.
+    const tracked = trackedInTab ?? queryTrackedPr(this.db, id);
+    const now = this.now();
+    const personal = this.personal(id);
+    const archive = {
+      personal,
+      autoArchivedAt:
+        personal.restoredUntil > now ? undefined : (tracked?.auto_archived_at_ms ?? undefined),
+    };
+    const state = row.state ?? "OPEN";
+    // Only check an open PR if it still has an archive time from before it reopened.
+    // Wait for a complete, successful refresh so Biff never archives a PR based on stale replies.
+    const checkArchive =
+      trackedInTab &&
+      (state !== "OPEN" || trackedInTab.auto_archived_at_ms !== null) &&
+      !row.refresh_error &&
+      row.conversation_pr_updated_at === row.updated_at;
+    // Skip the remaining queries if this poll can't bring the PR back into view.
+    if (!checkArchive && !includeArchived && isArchived(archive)) return;
+
+    const status = queryPullRequestStatus(this.db, row, this.viewer);
     // Derive personal approval and re-review from saved facts, not cached account-specific flags.
     if (status)
       Object.assign(status, viewerReviewStatus(status, this.viewer), newChangesStatus(this.db, id));
@@ -263,8 +291,6 @@ export class Inbox {
       summary.author.login,
       queryReviewByAlias(this.db, id)?.id,
     );
-    const tracked = queryTrackedPr(this.db, id);
-    const state = row.state ?? "OPEN";
     const needsReview =
       state === "OPEN" && (tracked?.view === "authored" || Boolean(status?.reviewRequested));
     const waiting =
@@ -272,7 +298,7 @@ export class Inbox {
         ? reviewWaitingStatus(this.db, id)
         : {};
     const shipped = tracked?.view === "requested" ? queryMissedReview(this.db, id) : undefined;
-    return {
+    const item: InboxPR = {
       ...summary,
       ...waiting,
       id,
@@ -281,75 +307,32 @@ export class Inbox {
       mergedAt: row.merged_at_ms ?? undefined,
       ...(shipped ? { shipped } : {}),
       ...(status ? { status } : {}),
-      ...this.archiveState(id),
+      ...archive,
       needsReview,
       unreadThreads,
       followUpCount: prFollowUpCount(this.storage, id),
       refreshError: row.refresh_error ?? undefined,
     };
+    if (checkArchive) this.archiveEligible(trackedInTab, item, now);
+    return includeArchived || !isArchived(item) ? item : undefined;
   }
 
-  /**
-   * Archive or un-archive a tab's PRs automatically.
-   *
-   * It decides only when Biff imported the PR's current conversation completely and the last
-   * refresh succeeded. So it never archives on stale data. A PR with a follow-up never archives,
-   * and a manual restore holds it back for seven days.
-   */
-  private archiveEligible(prs: InboxTrackedPrRow[]) {
-    this.db.transaction(() => {
-      for (const tracked of prs) {
-        const id = tracked.id;
-        const item = this.item(id);
-        // Decide only from a conversation imported for the PR's current GitHub update.
-        // `PullRequestSync` sets `conversation_pr_updated_at` to that `updatedAt` only when it
-        // imported every row, and to null when it skipped a row Biff changed meanwhile.
-        if (
-          !item?.status ||
-          item.refreshError ||
-          queryPullRequestRow(this.db, id)?.conversation_pr_updated_at !== item.updatedAt
-        )
-          continue;
-        const approved = item.status.approvers?.some(
-          (login) => login.toLowerCase() === this.viewer.toLowerCase(),
-        );
-        // Closed at least seven days ago. An open PR has no closure time, and
-        // `now + 7 days` is never in the past, so it is never old enough.
-        const oldEnough = this.now() >= (item.closedAt ?? this.now()) + 7 * day;
-        // Archive a closed PR with nothing unread, no follow-ups and no active
-        // restore, once the viewer approved it or a week has passed. I.e. a PR
-        // merged 3 days ago archives now if the viewer approved it, otherwise on day 7.
-        // An approval from before a re-request doesn't skip Shipped's week, though.
-        const archive =
-          item.state !== "OPEN" &&
-          item.unreadThreads === 0 &&
-          item.followUpCount === 0 &&
-          item.personal.restoredUntil <= this.now() &&
-          Boolean((approved && !item.shipped) || oldEnough);
-        // Keep the first archive time; clear it when the PR no longer qualifies.
-        updateAutoArchived(
-          this.db,
-          id,
-          archive ? (tracked.auto_archived_at_ms ?? this.now()) : null,
-        );
-      }
-    })();
-  }
-
-  /**
-   * The parts of an inbox PR that decide whether it is archived.
-   *
-   * `autoArchivedAt` is undefined when Biff hasn't archived the PR, and while a manual restore lasts.
-   */
-  private archiveState(id: string): Pick<InboxPR, "personal" | "autoArchivedAt"> {
-    const personal = this.personal(id);
-    const restored = personal.restoredUntil > this.now();
-    return {
-      personal,
-      autoArchivedAt: restored
-        ? undefined
-        : (queryTrackedPr(this.db, id)?.auto_archived_at_ms ?? undefined),
-    };
+  /** Save or clear the automatic archive time and show the change in this poll. */
+  private archiveEligible(tracked: InboxTrackedPrRow, item: InboxPR, now: number): void {
+    if (!item.status) return;
+    const oldEnough = item.closedAt !== undefined && now >= item.closedAt + 7 * day;
+    // If the reader approved the PR, skip the week after it closes unless it belongs in Shipped.
+    const archive =
+      item.state !== "OPEN" &&
+      item.unreadThreads === 0 &&
+      item.followUpCount === 0 &&
+      item.personal.restoredUntil <= now &&
+      ((item.status.viewerHasApproved && !item.shipped) || oldEnough);
+    // Keep the first archive time so an unchanged poll needs no write.
+    const archivedAt = archive ? (tracked.auto_archived_at_ms ?? now) : null;
+    if (archivedAt === tracked.auto_archived_at_ms) return;
+    updateAutoArchived(this.db, item.id, archivedAt);
+    item.autoArchivedAt = archivedAt ?? undefined;
   }
 
   /** The personal choices the browser sees. */

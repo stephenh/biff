@@ -2,7 +2,11 @@ import { reviewIdFor } from "../../support/reviewIds";
 import { markCommentsRead } from "../../../src/server/reviews/reviewCommentReads";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
-import { queryPullRequestStatus, updateStatus } from "../../../src/server/stores/prStore";
+import {
+  queryPullRequestRow,
+  queryPullRequestStatus,
+  updateStatus,
+} from "../../../src/server/stores/prStore";
 import { storeSummary } from "../../../src/server/prs/prs";
 import { conversationEvents } from "../../../src/server/prs/prConversation";
 import { importConversation, saveCommentReceipt } from "../../../src/server/prs/conversationImport";
@@ -182,7 +186,7 @@ describe("conversationImport", () => {
     importConversation(storage.db, pr, conversation, Date.now());
 
     // Then comments do not erase the reviewer's requested changes
-    expect(queryPullRequestStatus(storage.db, pr, "me")?.changeRequesters).toEqual(["reviewer"]);
+    expect(savedStatus()?.changeRequesters).toEqual(["reviewer"]);
   });
 
   test("a later approval replaces the same reviewer's requested changes", () => {
@@ -203,7 +207,7 @@ describe("conversationImport", () => {
     });
 
     // Then the earlier requested changes are no longer current, regardless of login casing
-    expect(queryPullRequestStatus(storage.db, pr, "me")?.changeRequesters).toEqual([]);
+    expect(savedStatus()?.changeRequesters).toEqual([]);
   });
 
   test("a dismissed change request is no longer presented as current", () => {
@@ -218,7 +222,7 @@ describe("conversationImport", () => {
     saveReviewReceipt(storage.db, pr, { ...comment(1, "Please update this"), state: "DISMISSED" });
 
     // Then its former author is not listed as currently requesting changes
-    expect(queryPullRequestStatus(storage.db, pr, "me")?.changeRequesters).toEqual([]);
+    expect(savedStatus()?.changeRequesters).toEqual([]);
   });
 
   test("approvers are reviewers whose latest decision approved, ignoring later comments", () => {
@@ -235,11 +239,16 @@ describe("conversationImport", () => {
     );
 
     // When the PR's status is read
-    const approvers = queryPullRequestStatus(storage.db, pr, "me")?.approvers;
+    const approvers = savedStatus()?.approvers;
 
     // Then only alice approves
     expect(approvers).toEqual(["alice"]);
   });
+
+  /** Read the viewer's saved status for this PR. */
+  function savedStatus() {
+    return queryPullRequestStatus(storage.db, queryPullRequestRow(storage.db, pr), "me");
+  }
 });
 
 /** A submitted review by `login` with the given decision. */

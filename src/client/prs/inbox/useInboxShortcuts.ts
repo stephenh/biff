@@ -1,5 +1,5 @@
 import { useLayoutEffect, type RefObject } from "react";
-import type { InboxPR } from "../../../shared/prs/inbox/inbox";
+import { isArchived, type InboxPR } from "../../../shared/prs/inbox/inbox";
 import type { PrUserAction } from "../../../shared/prs/prUserState";
 import { matchesShortcut, registerShortcuts } from "../../app/shortcuts";
 import { authorShortcuts, inboxShortcuts } from "../../app/shortcutDefinitions";
@@ -74,8 +74,7 @@ export function useInboxShortcuts(options: {
           if (event.repeat) return;
           if (key === "s")
             options.onTriage(pr, pr.personal.snoozeUntil > Date.now() ? "unsnooze" : "snooze");
-          else
-            options.onTriage(pr, pr.personal.archived || pr.autoArchivedAt ? "restore" : "archive");
+          else options.onTriage(pr, isArchived(pr) ? "restore" : "archive");
         }
         return;
       }
