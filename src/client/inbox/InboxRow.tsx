@@ -1,5 +1,6 @@
 import { Link } from "wouter";
-import { shippedFor, type InboxAction, type InboxPR } from "../../shared/inbox/inbox";
+import { shippedFor, type InboxPR } from "../../shared/inbox/inbox";
+import type { PrUserAction } from "../../shared/prs/prUserState";
 import {
   PullRequestStatusIndicators,
   reviewLabel,
@@ -9,7 +10,7 @@ import { UnreadThreadBadge } from "../discussions/UnreadThreadBadge";
 /** Show one PR in an inbox, with its status badges and the triage menu. */
 export function InboxRow(props: {
   pr: InboxPR;
-  onAct(action: InboxAction): void;
+  onAct(action: PrUserAction): void;
   onDiscussion(view: "overview" | "comments", unreadOnly: boolean): void;
 }) {
   const pr = props.pr;
@@ -123,9 +124,9 @@ export function InboxRow(props: {
               Review comments
             </button>
             {snoozed ? (
-              <button onClick={() => props.onAct({ action: "unsnooze" })}>Unsnooze</button>
+              <button onClick={() => props.onAct("unsnooze")}>Unsnooze</button>
             ) : (
-              <button onClick={() => props.onAct({ action: "snooze" })}>Snooze for 1 day</button>
+              <button onClick={() => props.onAct("snooze")}>Snooze for 1 day</button>
             )}
             <button
               title={
@@ -133,7 +134,7 @@ export function InboxRow(props: {
                   ? "Restore in Biff without re-requesting a GitHub review"
                   : "Archive in Biff and remove your GitHub review request"
               }
-              onClick={() => props.onAct({ action: archived ? "restore" : "archive" })}
+              onClick={() => props.onAct(archived ? "restore" : "archive")}
             >
               {archived ? "Restore to inbox" : "Archive"}
             </button>

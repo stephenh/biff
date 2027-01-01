@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import type { InboxAction, InboxPR, PersonalState } from "../../shared/inbox/inbox";
+import type { InboxPR } from "../../shared/inbox/inbox";
+import {
+  applyPrUserAction,
+  type PrUserAction,
+  type PrUserState,
+} from "../../shared/prs/prUserState";
 import type { PullRequestRef } from "../../shared/reviews/reviews";
 import { activityKeys } from "../resources/activityKeys";
 import { backgroundWrite } from "../resources/backgroundWrite";
@@ -18,7 +23,7 @@ export function useInboxTriage(resource: ReturnType<typeof useInbox>) {
     pr: InboxPR;
     shownAt: number;
     label: string;
-    previous: PersonalState;
+    previous: PrUserState;
   }>();
 
   useEffect(() => {
@@ -28,19 +33,13 @@ export function useInboxTriage(resource: ReturnType<typeof useInbox>) {
   }, [undo]);
 
   /** Apply the whole personal state immediately and save it in the background. */
-  function act(pr: InboxPR, action: InboxAction) {
-    const personal = { ...pr.personal };
-    if (action.action === "archive") personal.archived = true;
-    else if (action.action === "restore") {
-      personal.archived = false;
-      personal.restoredUntil = Date.now() + 7 * 86_400_000;
-    } else if (action.action === "snooze") personal.snoozeUntil = Date.now() + 86_400_000;
-    else if (action.action === "unsnooze") personal.snoozeUntil = 0;
-    else return;
+  function act(pr: InboxPR, action: PrUserAction) {
+    const personal = applyPrUserAction(pr.personal, action, Date.now());
+    const label = actionLabels[action];
     updateItem(pr.id, (item) => ({ ...item, personal }));
     backgroundWrite({
       activityKey: activityKeys.inboxTriage(),
-      label: `${actionLabel(action)} · ${pr.repository.nameWithOwner} #${pr.number}`,
+      label: `${label} · ${pr.repository.nameWithOwner} #${pr.number}`,
       send: async () => {
         const result = await trpc.inbox.triage.mutate({
           pr: pullRequestRef(pr),
@@ -49,7 +48,7 @@ export function useInboxTriage(resource: ReturnType<typeof useInbox>) {
         setUndo({
           pr,
           shownAt: Date.now(),
-          label: actionLabel(action),
+          label,
           previous: result.previous,
         });
         void resource.reload();
@@ -128,16 +127,13 @@ export function useInboxTriage(resource: ReturnType<typeof useInbox>) {
   };
 }
 
-/** Describe the acknowledged personal action in the Undo notice. */
-function actionLabel(action: InboxAction) {
-  const labels: Record<string, string> = {
-    archive: "PR archived",
-    restore: "PR restored",
-    snooze: "PR snoozed for 1 day",
-    unsnooze: "PR unsnoozed",
-  };
-  return labels[action.action] || "PR updated";
-}
+/** Activity and the Undo notice use the same label for each action. */
+const actionLabels: Record<PrUserAction, string> = {
+  archive: "PR archived",
+  restore: "PR restored",
+  snooze: "PR snoozed for 1 day",
+  unsnooze: "PR unsnoozed",
+};
 
 /** The PR an inbox row shows, as procedures name it. */
 function pullRequestRef(item: InboxPR): PullRequestRef {

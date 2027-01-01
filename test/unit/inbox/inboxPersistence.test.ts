@@ -4,7 +4,10 @@ import { Storage } from "../../../src/server/database/storage";
 import { updateStatus } from "../../../src/server/stores/prStore";
 import { storeSummary } from "../../../src/server/pullRequests/prs";
 import { newChangesStatus, reviewWaitingStatus } from "../../../src/server/inbox/newChanges";
-import { updateReviewableChanges } from "../../../src/server/stores/prUserStateStore";
+import {
+  queryPersonal,
+  updateReviewableChanges,
+} from "../../../src/server/stores/prUserStateStore";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { openInbox } from "../../support/openInbox";
 
@@ -123,6 +126,20 @@ describe("inboxPersistence", () => {
       waitingOnAuthor: true,
       waitingSince: "2026-11-06T10:00:00Z",
     });
+  });
+
+  test("keeps the original archive time when the browser saves the archive again", () => {
+    // Given a PR that Biff archived a second ago
+    const inbox = openInbox(storage, "me", source, () => now);
+    const removedAt = now - 1000;
+    inbox.act(id, { action: "archive" }, removedAt);
+    // When the browser saves the archive again
+    inbox.act(id, {
+      action: "set",
+      personal: { archived: true, restoredUntil: 0, snoozeUntil: 0 },
+    });
+    // Then Biff keeps the original archive time
+    expect(queryPersonal(storage.db, id).archivedAt).toBe(removedAt);
   });
 
   test("saving personal actions does not overwrite an author handoff", () => {

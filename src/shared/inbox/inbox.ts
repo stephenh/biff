@@ -1,3 +1,4 @@
+import type { PrUserAction, PrUserState } from "../prs/prUserState";
 import type {
   PullRequest,
   PullRequestStatus,
@@ -34,11 +35,6 @@ export interface PullEvent {
   thread?: string;
   hasBody?: boolean;
 }
-export interface PersonalState {
-  archived: boolean;
-  restoredUntil: number;
-  snoozeUntil: number;
-}
 export interface InboxPR extends PullRequestSummary {
   id: string;
   state?: TrackedPullRequest["state"];
@@ -53,7 +49,7 @@ export interface InboxPR extends PullRequestSummary {
   autoArchivedAt?: number;
   /** Missing until Biff first saves the PR's status from GitHub. */
   status?: PullRequestStatus;
-  personal: PersonalState;
+  personal: PrUserState;
   /** Outstanding review request, or an open authored PR on My PRs. */
   needsReview?: boolean;
   /** An active author handoff after my latest Comment or Request changes review. */
@@ -76,9 +72,7 @@ export interface InboxList extends InboxStatus {
   truncated: boolean;
   preferences?: { repository: string };
 }
-export type InboxAction =
-  | { action: "archive" | "restore" | "unsnooze" | "snooze" }
-  | { action: "set"; personal: PersonalState };
+export type InboxAction = { action: PrUserAction } | { action: "set"; personal: PrUserState };
 
 /** Whether the reader archived the PR, or Biff archived it automatically. */
 export function isArchived(pr: Pick<InboxPR, "personal" | "autoArchivedAt">): boolean {

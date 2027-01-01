@@ -2,14 +2,9 @@ import { prFollowUpCount } from "../progress/followUps";
 import type { Database } from "bun:sqlite";
 import type { Storage } from "../database/storage";
 import type { GitHubClient } from "../github/githubClient";
-import type {
-  InboxAction,
-  InboxPR,
-  InboxList,
-  PersonalState,
-  InboxTab,
-} from "../../shared/inbox/inbox";
+import type { InboxAction, InboxPR, InboxList, InboxTab } from "../../shared/inbox/inbox";
 import { isArchived } from "../../shared/inbox/inbox";
+import { applyPrUserAction, type PrUserState } from "../../shared/prs/prUserState";
 import type { GitHubComment } from "../../shared/discussions/githubComments";
 import type { PullRequestSummary } from "../../shared/pullRequests/pullRequests";
 import { unreadThreadCount } from "../pullRequests/conversation";
@@ -157,24 +152,21 @@ export class Inbox {
     id: string,
     action: InboxAction,
     archivedAt = this.now(),
-  ): { item?: InboxPR; previous: PersonalState } {
+  ): { item?: InboxPR; previous: PrUserState } {
     return this.db.transaction(() => {
       const before = queryPersonal(this.db, id);
-      const next = { ...before };
-      // Archiving an archived PR keeps its original time; un-archiving clears it.
-      if (action.action === "set") {
-        next.archivedAt = action.personal.archived ? (before.archivedAt ?? archivedAt) : null;
-        next.restoredUntil = action.personal.restoredUntil;
-        next.snoozeUntil = action.personal.snoozeUntil;
-      } else if (action.action === "archive") next.archivedAt = before.archivedAt ?? archivedAt;
-      else if (action.action === "restore") {
-        next.archivedAt = null;
-        next.restoredUntil = this.now() + 7 * day;
-      } else if (action.action === "snooze") {
-        next.snoozeUntil = this.now() + day;
-      } else if (action.action === "unsnooze") next.snoozeUntil = 0;
-      upsertPersonal(this.db, id, next);
-      return { item: this.item(id), previous: personalState(before) };
+      const previous = personalState(before);
+      const next =
+        action.action === "set"
+          ? action.personal
+          : applyPrUserAction(previous, action.action, this.now());
+      upsertPersonal(this.db, id, {
+        // Keep the original archive time so a repeated archive can't hide a newer review request.
+        archivedAt: next.archived ? (before.archivedAt ?? archivedAt) : null,
+        restoredUntil: next.restoredUntil,
+        snoozeUntil: next.snoozeUntil,
+      });
+      return { item: this.item(id), previous };
     })();
   }
 
@@ -361,13 +353,13 @@ export class Inbox {
   }
 
   /** The personal choices the browser sees. */
-  private personal(id: string): PersonalState {
+  private personal(id: string): PrUserState {
     return personalState(queryPersonal(this.db, id));
   }
 }
 
 /** Personal choices as the browser sees them, where an archive is a yes or no. */
-function personalState(personal: Personal): PersonalState {
+function personalState(personal: Personal): PrUserState {
   return {
     archived: personal.archivedAt !== null,
     restoredUntil: personal.restoredUntil,

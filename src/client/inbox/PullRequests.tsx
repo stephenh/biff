@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
-import type { InboxAction, InboxList, InboxPR, InboxTab } from "../../shared/inbox/inbox";
+import type { InboxList, InboxPR, InboxTab } from "../../shared/inbox/inbox";
+import type { PrUserAction } from "../../shared/prs/prUserState";
 import { useInbox } from "./useInbox";
 import { UnreadThreadBadge } from "../discussions/UnreadThreadBadge";
 import { InboxDiscussion } from "./InboxDiscussion";
@@ -85,7 +86,7 @@ function InboxView() {
   }, []);
 
   /** Close the row's menu and keep focus on its row, which may move or disappear after the change. */
-  function act(pr: InboxPR, action: InboxAction) {
+  function act(pr: InboxPR, action: PrUserAction) {
     list.current?.querySelectorAll("details[open]").forEach((menu) => menu.removeAttribute("open"));
     list.current
       ?.querySelector<HTMLAnchorElement>(`[data-pr-id="${pr.id}"] .card-title`)
