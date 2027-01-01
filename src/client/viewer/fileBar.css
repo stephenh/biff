@@ -1,0 +1,464 @@
+.reading-pane {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--code-surface);
+  overflow: hidden;
+}
+.filebar {
+  display: grid;
+  /* Icon-only review controls need less room, so files get 77.5% and the controls 22.5%.
+     When the controls need more than that, they take it from the files instead of wrapping to a
+     second row. */
+  grid-template-columns: minmax(0, 1fr) minmax(22.5%, max-content);
+  flex-shrink: 0;
+  padding: 8px 0;
+  background: var(--canvas);
+  border-bottom: 1px solid var(--border);
+}
+.file-navigation {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.file-rail {
+  --file-tile-width: clamp(360px, 43.2vw, 612px);
+  width: 100%;
+  overflow: hidden;
+  mask-image: linear-gradient(to right, transparent, #000 12%, #000 85%, transparent);
+}
+.file-rail-track {
+  position: relative;
+  left: 50%;
+  display: flex;
+  width: max-content;
+  transform: translateX(calc((var(--file-index) + 0.5) * -1 * var(--file-tile-width)));
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.file-tile {
+  position: relative;
+  flex: 0 0 var(--file-tile-width);
+  width: var(--file-tile-width);
+  min-width: 0;
+  padding: 2px 12px;
+  font-family: var(--biff-code-font, "IBM Plex Mono", monospace);
+  text-align: center;
+}
+.file-name-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.current-file .file-name-box {
+  position: relative;
+  min-height: 34px;
+  gap: 8px;
+}
+/* Center the icons on the filename's visible letters, rather than its font line box. */
+.current-file .file-change-tag,
+.current-file .file-review-toggle {
+  transform: translateY(-1px);
+}
+.current-file-name {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 1.5em;
+  font-weight: 500;
+}
+.current-file-name > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.current-file-name:hover:not(:disabled) {
+  background: transparent;
+  color: var(--accent);
+}
+.file-neighbor {
+  min-width: 0;
+  font: inherit;
+  color: var(--muted);
+  border: 0;
+  background: transparent;
+  opacity: 0.75;
+}
+.file-neighbor:hover:not(:disabled),
+.file-neighbor:focus-visible {
+  color: var(--text);
+  opacity: 1;
+  background: transparent;
+}
+.file-neighbor > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-rail .unread-thread-trigger {
+  flex-shrink: 0;
+}
+.file-name-box > .hunk-progress {
+  flex-shrink: 0;
+  margin-left: 4px;
+}
+.file-review-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.file-review-toggle:hover:not(:disabled) {
+  background: transparent;
+  opacity: 0.75;
+}
+.copy-path-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.file-position {
+  position: absolute;
+  left: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-right: 28px;
+  background: linear-gradient(to left, transparent, var(--canvas) 20px);
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.file-position strong {
+  font-weight: 500;
+  color: #c0c3cc;
+}
+.file-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+/* On touch screens, the file controls sit in the bottom bar, so this toolbar is often empty. Hide
+   it then, because its padding would still take width from the file names. */
+.file-toolbar:empty {
+  display: none;
+}
+/* A long error wraps instead of taking the file names' space. */
+.file-toolbar > .error {
+  max-width: 320px;
+  white-space: normal;
+}
+.file-toolbar > button,
+.file-tools button,
+.file-tools-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-color: transparent;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+  /* A label or count is as tall as the 15px icons, so the toolbar keeps its height, and the diff
+     below keeps its place, when a button gains a count or the reader starts editing. */
+  line-height: 15px;
+}
+/* The browser hides a closed popover and styles it as a floating box. Undo both, so that the
+   controls show as a row of icons. On narrow screens, the media queries below hide the row. */
+.file-tools:not(:popover-open) {
+  position: static;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  color: inherit;
+  background: transparent;
+}
+/* A count changes from file to file, so its button changes width. The slot around the button always
+   has room for a two-digit count, so the other icons stay put. The spare room is in the slot, not
+   the button, so the button's hover box and outline fit what it shows. */
+.file-tool-slot {
+  --file-tool-icon: 15px;
+  display: flex;
+  /* 23px is the button's padding (16px), its border (2px) and the gap before the count (5px). */
+  min-width: calc(var(--file-tool-icon) + 23px + 2ch);
+  /* Match the button's font, because `ch` is the width of a digit in the slot's own font. */
+  font-size: 12px;
+  font-weight: 500;
+}
+/* Historical is at the left end of the row, so put its spare room on the left. */
+.file-tool-slot:first-child {
+  justify-content: flex-end;
+}
+.file-tools:popover-open {
+  position: fixed;
+  position-anchor: --file-tools;
+  inset: auto;
+  top: calc(anchor(bottom) + 6px);
+  right: anchor(right);
+  /* In the top bar, the menu opens below its button and extends to the left. From the bottom bar,
+     that would run off the screen, so let the browser flip it upward and to the right. */
+  position-try-fallbacks: flip-block flip-inline;
+  display: grid;
+  gap: 2px;
+  min-width: 220px;
+  /* The page header and the file bar are above the menu. The file bar and the gaps take 68px. */
+  max-height: calc(100dvh - var(--shell-header-height) - 68px);
+  margin: 0;
+  padding: 6px;
+  overflow: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--popover-shadow);
+}
+.file-tools:popover-open button {
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+.file-tools:popover-open button::after {
+  content: attr(aria-label);
+}
+/* The aria-label already includes the count, such as "File comments (2 unread)", so hide the
+   second one. */
+.file-tools:popover-open .file-tool-count {
+  display: none;
+}
+/* In the menu, an empty slot would be a blank line. Lay out only its button, if it has one. The
+   reader can't change files while the menu is open, so the controls won't move under the pointer. */
+.file-tools:popover-open .file-tool-slot {
+  display: contents;
+}
+.file-tools-toggle {
+  anchor-name: --file-tools;
+}
+/* The media queries show the … button where they hide the row of icons. */
+:is(.file-toolbar, .touch-controls) > .file-tools-toggle {
+  display: none;
+}
+/* At 1000px and below, a row of icons leaves too little room for the file names, so the top bar
+   shows the … button instead. */
+@media (max-width: 1000px) {
+  .filebar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .file-toolbar > .file-tools-toggle {
+    display: inline-flex;
+  }
+  .file-toolbar > .file-tools:not(:popover-open) {
+    display: none;
+  }
+}
+/* While the bottom bar has the file controls, don't reserve 22.5% of the width for them here. */
+.filebar:not(:has(.file-tools)) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.file-toolbar-icon {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.file-rail .viewed-file {
+  color: #97a3b5;
+  text-decoration: line-through;
+  text-decoration-color: #97a3b580;
+  text-decoration-thickness: 1px;
+}
+.file-change-tag {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border: 1px solid #666a7a;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--muted);
+  font: 600 10px/1 var(--biff-code-font);
+}
+.file-change-tag[data-change="A"] {
+  border-color: #365e4b;
+  background: #1c3027;
+  color: #86d9ac;
+}
+.file-change-tag[data-change="D"] {
+  border-color: #70434c;
+  background: #38232a;
+  color: #f199a8;
+}
+.file-change-tag[data-change="U"] {
+  border-color: #765638;
+  background: #33291f;
+  color: #f5b971;
+}
+.file-picker {
+  position: fixed;
+  inset: min(18vh, 160px) 0 auto;
+  margin: 0 auto;
+  width: min(600px, calc(100vw - 32px));
+  max-height: min(560px, 75dvh);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--popover-shadow);
+}
+.file-picker[open] {
+  display: flex;
+  flex-direction: column;
+}
+.file-picker::backdrop {
+  background: #08090c70;
+}
+.file-picker-input {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+}
+.file-picker-input input:not([type="range"]):not([type="checkbox"]) {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+}
+.file-picker-input button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.file-picker-input kbd {
+  font-size: 10px;
+  border-bottom-width: 1px;
+}
+.file-picker-results {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  scrollbar-color: var(--border-strong) var(--surface);
+}
+.file-picker-results button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: left;
+}
+.file-picker-results button[aria-selected="true"] {
+  background: var(--accent-surface);
+  border-color: var(--border-strong);
+}
+.file-picker-results button:hover {
+  background: var(--hover);
+  border-color: transparent;
+}
+@media (pointer: coarse) {
+  .file-picker-results button {
+    min-height: 44px;
+  }
+}
+.file-picker-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.file-picker-path {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 3px;
+  color: var(--muted);
+  font: 11px/1.5 var(--biff-code-font);
+}
+.file-picker-reviewed {
+  color: #9fc5ac;
+}
+.file-picker-empty {
+  margin: 0;
+  padding: 32px;
+  text-align: center;
+  color: var(--muted);
+}
+.file-picker-footer {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 10px;
+}
+.file-picker-footer kbd {
+  padding: 0 3px;
+  border: 0;
+  background: transparent;
+  font-size: 10px;
+}
+.symbol-kind {
+  color: var(--muted);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.symbol-picker .file-picker-input select {
+  max-width: 100px;
+}
+.symbol-picker .test-ring {
+  display: flex;
+  flex: 0 0 16px;
+}
+.symbol-picker .test-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

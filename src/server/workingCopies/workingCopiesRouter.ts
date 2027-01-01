@@ -1,6 +1,6 @@
 import { type } from "arktype";
 import { prepareLocalReview } from "../reviews/prepareLocalReview";
-import { findOrCreateLocalReview } from "../reviews/reviews";
+import { findOrCreateLocalReview } from "../reviews/localReviews";
 import { PathOrRevision } from "../trpc/schemas";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import { procedure, router } from "../trpc/init";

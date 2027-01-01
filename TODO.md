@@ -12,12 +12,12 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 
 ### F4 — Resource loading
 
-- **Today:** `useResource` keeps each component's data, applies `mutate` updates at once, and ignores reads that overlap its own writes. Two components that show the same data load it separately. Comment-read receipts come only from the PR conversation or local discussion that carries them; `useCommentReads` adds the keys it is saving, so two components showing one PR agree only after the conversation's next poll.
+- **Today:** `useResource` keeps each component's data, applies `mutate` updates at once, and ignores reads that overlap its own writes. Two components that show the same data load it separately. Comment-read receipts come only from the PR conversation or local discussion that carries them; `useReviewCommentReads` adds the keys it is saving, so two components showing one PR agree only after the conversation's next poll.
 - **Goal:** only fix what causes visible problems. Don't build a general client cache.
 
 ### F5 — The rest of `Viewer.tsx`
 
-- `src/client/viewer/Viewer.tsx` is about 1,750 lines. Navigation is split out: a pure model (`viewerNavigation.ts`), the cursor's scrolling (`useCursorScroll.ts`), and URL and history (`useReviewNavigation.ts`). About 370 of the remaining lines are JSX. The file bar and the reviewed-hunk styling are the next candidates to move out. `src/client/pullRequests/PullRequestReview.tsx` is about 550 lines.
+- `src/client/viewer/Viewer.tsx` still renders the file bar. Navigation lives in `viewerNavigation.ts`, `useCursorScroll.ts` and `useReviewNavigation.ts`. `viewerProgress.ts` counts reviewable hunks and `reviewedHighlights.ts` highlights reviewed hunks. The file bar is the next candidate to move out.
 
 ### Q3 — Background work visibility
 

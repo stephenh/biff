@@ -2,19 +2,19 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "r
 import { FileDiff } from "@pierre/diffs/react";
 import type { FileDiffContentsLoader, FileDiffMetadata } from "@pierre/diffs";
 import { Link } from "wouter";
-import type { ReviewRef } from "../../server/trpc/refs";
+import type { ReviewRef } from "../../shared/reviews/reviews";
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import { captureHunkTexts, renderHunkTexts, type HunkText } from "../../shared/diffs/hunkText";
 import { importSourceMayHelp } from "../../shared/diffs/importGroups";
 import { diffHighlightOptions } from "../../shared/preferences";
-import { mobileReviewUnits } from "../../shared/progress/hunkProgress";
-import type { LocalDiscussion } from "../discussions/LocalDiscussion";
-import type { LineThread } from "../discussions/lineComments";
-import { ThreadLabel } from "../discussions/ThreadLabel";
+import { reviewableUnits } from "../../shared/reviews/logicalHunks";
+import type { LocalDiscussion } from "../reviews/LocalDiscussion";
+import type { LineThread } from "../reviews/lineComments";
+import { ThreadLabel } from "../reviews/ThreadLabel";
 import { importGroups } from "../folds/importFolds";
 import { FilePicker } from "../navigation/FilePicker";
 import { lineLocation, rowOf } from "../navigation/navigation";
-import { useHunkProgress } from "../progress/useHunkProgress";
+import { useLogicalHunks } from "../reviews/useLogicalHunks";
 import { ProgressRing } from "../ui/ProgressRing";
 import { diffContainer, findDiffLine, rowLineIndex } from "../viewer/diffViewport";
 import { parsePatch } from "../viewer/patches";
@@ -60,7 +60,7 @@ function SnapshotReader(
   const diff = props.diff;
   const [files] = useState(() => parsePatch(diff.patch));
   const [pickingFile, setPickingFile] = useState(false);
-  const progress = useHunkProgress(files, diff.review, diff.head);
+  const progress = useLogicalHunks(files, diff.review, diff.head);
   // The reader renders from the patch. Only ambiguous imports need full source.
   const imports = useMemo(() => files.filter(importSourceMayHelp), [files]);
   const sources = useDiffSources({
@@ -71,7 +71,7 @@ function SnapshotReader(
   });
   const units = useMemo(
     () =>
-      mobileReviewUnits(
+      reviewableUnits(
         progress.hunks,
         files.map((file) => importGroups(file, sources.contentsOf(file))),
         progress.metadata,

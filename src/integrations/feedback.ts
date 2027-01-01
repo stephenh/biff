@@ -2,8 +2,8 @@ import {
   openCodeConversation,
   type AgentSession,
   type SessionSummary,
-} from "../shared/agentSession";
-import { threadLocation, type ReviewThread } from "../shared/discussions/discussion";
+} from "../shared/agentSessions/agentSessions";
+import { threadLocation, type ReviewThread } from "../shared/reviews/reviewThreads";
 
 export interface FeedbackPrompt {
   sessionID: string;

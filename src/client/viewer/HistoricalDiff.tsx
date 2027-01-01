@@ -1,7 +1,7 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { FileDiff } from "@pierre/diffs/react";
 import type { FileDiffMetadata, FileDiffOptions } from "@pierre/diffs";
-import type { ReviewLine } from "../../shared/discussions/discussion";
+import type { ReviewLine } from "../../shared/reviews/reviewThreads";
 import { useResource, resourceLabel } from "../resources/resource";
 import { useActivity } from "../resources/activity";
 import { activityKeys } from "../resources/activityKeys";
@@ -13,15 +13,15 @@ import {
   groupHunkHistory,
   type HunkHistory,
   type HunkHistoryGroup,
-} from "../../shared/progress/hunkHistory";
+} from "../../shared/reviews/logicalHunkObservations";
 import { renderHunkTexts } from "../../shared/diffs/hunkText";
 import { diffHighlightOptions } from "../../shared/preferences";
 import { findDiffLine } from "./diffViewport";
 import { useDiffTextSelection } from "./useDiffTextSelection";
 import { useStableCallback } from "../ui/reactHooks";
 import { textSelectionShortcuts } from "../app/shortcutDefinitions";
-import type { ReviewRef } from "../../server/trpc/refs";
-import { reviewAlias } from "../../shared/reviewAlias";
+import type { ReviewRef } from "../../shared/reviews/reviews";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { trpc } from "../resources/trpc";
 import { rowLineIndex } from "./diffViewport";
 import { diffTextCSS } from "./DiffSurface";
