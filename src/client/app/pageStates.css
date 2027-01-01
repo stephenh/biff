@@ -1,0 +1,19 @@
+.empty-state,
+.loading-state {
+  padding: 48px 24px;
+  color: var(--muted);
+  text-align: center;
+}
+.dashboard > .empty-state {
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  margin-top: 32px;
+}
+.review-load-error {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.update-workspace {
+  align-self: center;
+  margin-block: 8px;
+}

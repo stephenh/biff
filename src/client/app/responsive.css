@@ -1,0 +1,106 @@
+@media (max-width: 950px) {
+  .shell-nav,
+  .review-navigation {
+    gap: 14px;
+  }
+  .dashboard {
+    padding: 20px;
+  }
+  .shell-header,
+  .source-toolbar {
+    padding-inline: 14px;
+  }
+  .source-toolbar select {
+    max-width: 100%;
+  }
+}
+@media (max-width: 700px) {
+  :root {
+    --shell-header-height: 136px;
+  }
+  /* A review's header is shorter than a dashboard's, because it has no row of links. Set the variable
+     rather than the toolbar's height, because `.shortcut-menu` also uses it to stay below the header.
+
+     The 56px top padding holds the logo and icons, and the bottom padding is 12px. That leaves 52px
+     for the title, which is the whole header's height above 700px. */
+  .review-page {
+    --shell-header-height: 120px;
+  }
+  .shell-header,
+  .source-toolbar {
+    position: relative;
+    padding: 56px 14px 12px;
+  }
+  .shell-header > .brand,
+  .source-toolbar > .brand {
+    position: absolute;
+    left: 14px;
+    top: 12px;
+    margin: 0;
+  }
+  .shell-nav > .activity-slot,
+  .review-navigation > .activity-slot {
+    position: absolute;
+    right: 14px;
+    top: 13.25px;
+  }
+  .shell-header .page-shortcuts,
+  .review-navigation .page-shortcuts {
+    position: absolute;
+    right: 60px;
+    top: 17.25px;
+  }
+  :is(.shell-nav, .review-navigation) > .reload-button {
+    position: absolute;
+    right: 52px;
+    top: 7.25px;
+    margin: 0;
+  }
+  .shell-header {
+    align-items: center;
+  }
+  .shell-nav {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .source-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+    align-content: center;
+  }
+  .review-navigation {
+    display: contents;
+  }
+  .review-title {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .review-toolbar-actions {
+    grid-column: 2;
+    grid-row: 1;
+    gap: 6px;
+  }
+  .review-toolbar-actions > button {
+    padding-inline: 6px;
+  }
+  /* Put this group in the row of icons, so the title below keeps its width. It holds the active time,
+     with the progress for All changes or the commit picker for one commit. The group starts after the
+     logo, and ends 8px left of the reload button, whose left edge is 96px from the window's right
+     edge. If the picker doesn't fit, it cuts off its commit message with an ellipsis. */
+  .review-progress-group {
+    position: absolute;
+    left: 63px;
+    right: 104px;
+    top: 7.25px;
+    height: 44px;
+    justify-content: flex-end;
+  }
+  .review-metadata {
+    overflow: auto;
+  }
+  .review-metadata > * {
+    flex-shrink: 0;
+  }
+}
