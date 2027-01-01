@@ -1,7 +1,6 @@
 import type { Database } from "bun:sqlite";
-import { insertReviewIfMissing } from "../../src/server/reviews/reviewStore";
 import type { ReviewId } from "../../src/shared/reviews/reviews";
-import { newReviewId } from "../../src/server/reviews/reviews";
+import { insertReviewIfMissing, newReviewId } from "../../src/server/reviews/reviews";
 
 /**
  * The review an alias names, created on first use, as a procedure's `findOrCreateReviewId` would.

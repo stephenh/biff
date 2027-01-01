@@ -1,7 +1,7 @@
 import { type } from "arktype";
 import type { HunkIdentity as HunkIdentityValue } from "../../shared/diffs/hunkIdentity";
-import type { Comparison as ComparisonValue } from "../../shared/progress/hunkHistory";
-import type { ActiveTimeSegment as ActiveTimeSegmentValue } from "../../shared/progress/activeTime";
+import type { Comparison as ComparisonValue } from "../../shared/reviews/logicalHunkObservations";
+import type { ActiveTimeSegment as ActiveTimeSegmentValue } from "../../shared/reviews/reviewActiveTime";
 
 /**
  * A review unit's content identity, never browser-only navigation fields.

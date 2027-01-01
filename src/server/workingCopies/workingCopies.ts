@@ -15,12 +15,12 @@ import {
   queryWorkingCopies,
   upsertWorkingCopy,
   queryWorkingCopyById,
-} from "./workingCopyStore";
+} from "../stores/workingCopyStore";
 import {
   deleteWorkingTreesBefore,
   queryWorkingTreeJson,
   upsertWorkingTree,
-} from "./workingTreeStore";
+} from "../stores/gitWorkingTreeStore";
 
 /**
  * How long a Git working tree's file stamps stay readable after its last load.

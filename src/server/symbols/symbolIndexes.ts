@@ -5,11 +5,11 @@ import { fileURLToPath } from "node:url";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
 import type { ReviewSymbol, SymbolFile, SymbolIndex } from "../../shared/symbols";
 import { forEachLimited, runCommand } from "../daemon/commands";
-import { queryReviewByAlias } from "../reviews/reviewStore";
+import { queryReviewByAlias } from "../stores/reviewStore";
 import { findOrCreateReview } from "../reviews/reviews";
 import type { Storage } from "../database/storage";
 import { errorMessage } from "../../shared/errors";
-import { querySymbolIndex, upsertSymbolIndex } from "./symbolIndexStore";
+import { querySymbolIndex, upsertSymbolIndex } from "../stores/symbolIndexStore";
 
 export interface SymbolSource {
   alias: string;

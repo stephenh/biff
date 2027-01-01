@@ -3,64 +3,35 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { Storage } from "../../src/server/database/storage";
 
-/**
- * Each table's owning module.
- *
- * Only the owner may INSERT, UPDATE or DELETE its tables. SQL lives only in owners and
- * `src/server/database/`. An owner may read other owners' tables, such as joining them to
- * return its own rows.
- */
-const owners: Record<string, string> = {
-  reviews: "src/server/reviews/reviewStore.ts",
-  review_aliases: "src/server/reviews/reviewStore.ts",
-  local_reviews: "src/server/reviews/reviewStore.ts",
-  review_commits: "src/server/reviews/reviewStore.ts",
-  review_changes: "src/server/reviews/reviewStore.ts",
-  review_snapshots: "src/server/reviews/reviewSnapshotStore.ts",
-  working_copies: "src/server/workingCopies/workingCopyStore.ts",
-  git_working_trees: "src/server/workingCopies/workingTreeStore.ts",
-  review_threads: "src/server/discussions/threadStore.ts",
-  review_messages: "src/server/discussions/threadStore.ts",
-  thread_anchors: "src/server/discussions/anchorStore.ts",
-  thread_attachments: "src/server/discussions/anchorStore.ts",
-  thread_attachment_heads: "src/server/discussions/anchorStore.ts",
-  pending_reviews: "src/server/discussions/pendingReviewStore.ts",
-  pending_review_receipts: "src/server/discussions/pendingReviewStore.ts",
-  review_comment_reads: "src/server/discussions/commentReadStore.ts",
-  logical_hunks: "src/server/progress/hunkStore.ts",
-  logical_hunk_observations: "src/server/progress/hunkStore.ts",
-  review_active_time: "src/server/progress/activeTimeStore.ts",
-  prs: "src/server/pullRequests/pullRequestStore.ts",
-  pr_reviews: "src/server/pullRequests/pullRequestStore.ts",
-  repositories: "src/server/pullRequests/repositoryUserStore.ts",
-  repository_users: "src/server/pullRequests/repositoryUserStore.ts",
-  inbox_queues: "src/server/inbox/inboxStore.ts",
-  inbox_queue_prs: "src/server/inbox/inboxStore.ts",
-  inbox_tracked_prs: "src/server/inbox/inboxStore.ts",
-  inbox_preferences: "src/server/inbox/inboxStore.ts",
-  pr_user_state: "src/server/inbox/inboxStore.ts",
-  agent_sessions: "src/server/agentSessions/agentSessionStore.ts",
-  agent_runs: "src/server/agentSessions/agentRunStore.ts",
-  symbol_indexes: "src/server/symbols/symbolIndexStore.ts",
-  schema_migrations: "src/server/database/migrations.ts",
-};
-
 const root = normalize(join(import.meta.dir, "../.."));
+const owners = tableOwners();
+const serverFiles = sourceFiles("src/server");
+const routers = serverFiles.filter((file) => file.endsWith("Router.ts"));
+const stores = serverFiles.filter(
+  (file) => file.startsWith("src/server/stores/") || file.endsWith("Store.ts"),
+);
 
 describe("architecture", () => {
-  test("every table has an owner", () => {
-    // Given a database with every migration applied
-    const storage = new Storage(":memory:");
-    // When we list its tables
-    const tables = storage.db
-      .query<{ name: string }, []>(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
-      )
-      .all()
-      .map((row) => row.name);
-    storage.db.close();
-    // Then the ownership map names exactly those tables
-    expect(tables.sort()).toEqual(Object.keys(owners).sort());
+  test("each application table has exactly one store and every store has a table", () => {
+    // Given the migrated schema, database/ owns the migration log
+    // When we list the expected stores, keep duplicates so two tables cannot share a store
+    const expected = Object.values(owners).filter((file) => file.endsWith("Store.ts"));
+    // Then the server has exactly those files
+    expect(stores).toEqual(expected.sort());
+  });
+
+  test.each([
+    ["repositories", "repositoryStore.ts"],
+    ["working_copies", "workingCopyStore.ts"],
+    ["symbol_indexes", "symbolIndexStore.ts"],
+    ["review_aliases", "reviewAliasStore.ts"],
+    ["pr_user_state", "prUserStateStore.ts"],
+  ])("names the store for %s after the singular noun", (table, filename) => {
+    // Given a table with an irregular plural or a singular name
+    // When we derive its owner's path
+    const path = storePath(table);
+    // Then the filename uses the singular noun in lower camel case
+    expect(path).toEqual(`src/server/stores/${filename}`);
   });
 
   test("only a table's owner writes it, and SQL lives only in owners and database/", () => {
@@ -73,13 +44,13 @@ describe("architecture", () => {
 
   test("every function a store exports starts with the kind of SQL it runs", () => {
     // Given every function that a `*Store.ts` module exports
-    const exported = sourceFiles("src/server")
-      .filter((file) => file.endsWith("Store.ts"))
-      .flatMap((file) =>
-        [...readFileSync(join(root, file), "utf8").matchAll(/^export function (\w+)/gm)].map(
-          (match) => `${file} exports ${match[1]}`,
+    const exported = stores.flatMap((file) =>
+      [
+        ...readFileSync(join(root, file), "utf8").matchAll(
+          /^\s*export\s+(?:async\s+)?function\s+(\w+)/gm,
         ),
-      );
+      ].map((match) => `${file} exports ${match[1]}`),
+    );
     // When we check each name's prefix
     const misnamed = exported.filter(
       (site) => !/ exports (query|insert|update|upsert|delete|store)[A-Z]/.test(site),
@@ -88,14 +59,53 @@ describe("architecture", () => {
     expect(misnamed).toEqual([]);
   });
 
-  test("the client imports only types from the server, shared imports neither, and github/ imports no storage", () => {
-    // Given the client, shared and GitHub client files
+  test("routers leave SQLite transactions to feature modules", () => {
+    // Given the server's feature routers
+    // When we look for calls to SQLite's transaction method
+    const found = routers.filter((file) =>
+      /\.\s*transaction\s*\(/.test(readFileSync(join(root, file), "utf8")),
+    );
+    // Then each router leaves the transaction to its feature
+    expect(found).toEqual([]);
+  });
+
+  test("client, shared, GitHub, router and store imports respect their boundaries", () => {
+    // Given the files on each side of the boundaries
     // When we find imports that cross the boundaries
     const found = importSites().map(describeImport);
     // Then there are none
     expect(found).toEqual([]);
   });
 });
+
+/** Derive SQL ownership from the tables that remain after all migrations run. */
+function tableOwners(): Record<string, string> {
+  const storage = new Storage(":memory:");
+  try {
+    const tables = storage.db
+      .query<{ name: string }, []>(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*'",
+      )
+      .all();
+    return Object.fromEntries(
+      tables.map((row) => [
+        row.name,
+        row.name === "schema_migrations"
+          ? "src/server/database/migrations.ts"
+          : storePath(row.name),
+      ]),
+    );
+  } finally {
+    storage.db.close();
+  }
+}
+
+/** Only the last word changes number. I.e. `inbox_queue_prs` becomes `inboxQueuePrStore.ts`. */
+function storePath(table: string): string {
+  const singular = table.replace(/ies$/, "y").replace(/(?<=alias|index)es$|s$/, "");
+  const name = singular.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+  return `src/server/stores/${name}Store.ts`;
+}
 
 /** `write` changes rows, `read` only reads them, and `ddl` changes the schema. */
 type SqlKind = "write" | "read" | "ddl";
@@ -119,13 +129,13 @@ interface ImportSite {
  * SQL keywords are uppercase throughout `src/server`, so matching them case-sensitively skips
  * English words such as "from" and "update". Only known table names count, which skips CTE names,
  * subqueries and the tables that migrations drop. Files in `src/server/database/` are exempt.
- * I.e. `UPDATE prs SET ...` in `inbox/inbox.ts` gives `{ file: "src/server/inbox/inbox.ts",
- * table: "prs", kind: "write" }`, because `pullRequests/pullRequestStore.ts` owns `prs`.
+ * I.e. `UPDATE prs SET ...` in `prs/inbox/inbox.ts` gives `{ file: "src/server/prs/inbox/inbox.ts",
+ * table: "prs", kind: "write" }`, because `stores/prStore.ts` owns `prs`.
  */
 function sqlSites(): SqlSite[] {
   const ownerFiles = new Set(Object.values(owners));
   const sites = new Map<string, SqlSite>();
-  for (const file of sourceFiles("src/server")) {
+  for (const file of serverFiles) {
     if (file.startsWith("src/server/database/")) continue;
     const text = readFileSync(join(root, file), "utf8");
 
@@ -165,14 +175,10 @@ function matchTables(text: string, pattern: RegExp): string[] {
 }
 
 /**
- * Finds imports that cross a boundary: client into server, shared into either, and the GitHub
- * client into storage.
+ * Finds imports that cross the boundaries between the client, shared code, GitHub, stores and features.
  *
  * Only `import type` and `export type` are erased under `verbatimModuleSyntax`. An inline
  * `import { type X }` still loads the module at runtime, so it counts as a runtime import.
- * Shared code may import neither, not even types, because it has to stand on its own.
- * A file in `src/server/github/` may not import a module that `githubForbidden` matches, not even
- * for types.
  */
 function importSites(): ImportSite[] {
   const sites: ImportSite[] = [];
@@ -180,6 +186,8 @@ function importSites(): ImportSite[] {
     ...sourceFiles("src/client"),
     ...sourceFiles("src/shared"),
     ...sourceFiles("src/server/github"),
+    ...routers,
+    ...stores.filter((file) => file.startsWith("src/server/stores/")),
   ];
   for (const file of files) {
     const text = readFileSync(join(root, file), "utf8");
@@ -190,25 +198,37 @@ function importSites(): ImportSite[] {
       if (!specifier.startsWith(".")) continue;
       const target = normalize(join(dirname(file), specifier)).replace(/\.tsx?$/, "");
 
-      // Shared imports nothing from either side; the client may import server types.
-      const crosses = file.startsWith("src/server/github/")
-        ? githubForbidden.test(target)
-        : file.startsWith("src/shared/")
-          ? target.startsWith("src/client/") || target.startsWith("src/server/")
-          : target.startsWith("src/server/") && !typeOnly;
-      if (crosses) sites.push({ file, imports: target });
+      const server = target.startsWith("src/server/");
+      const shared = target.startsWith("src/shared/");
+      let allowed: boolean;
+      if (file.startsWith("src/server/stores/")) {
+        // Features call stores. Even a type import in the other direction couples SQL to a use case.
+        allowed =
+          shared ||
+          target.startsWith("src/server/database/") ||
+          target.startsWith("src/server/stores/");
+      } else if (file.startsWith("src/server/github/")) {
+        // The caller supplies the command runner and saves GitHub's response.
+        allowed =
+          shared ||
+          target.startsWith("src/server/github/") ||
+          (typeOnly && target === "src/server/daemon/commands");
+      } else if (routers.includes(file)) {
+        allowed = !target.startsWith("src/server/stores/");
+      } else if (file.startsWith("src/shared/")) {
+        allowed = !target.startsWith("src/client/") && !server;
+      } else {
+        // The client needs the tRPC contract. Shared domain types belong in src/shared/.
+        allowed =
+          !server ||
+          (target === "src/server/trpc/router" &&
+            /^\s*import\s+type\s*\{\s*AppRouter(?:\s+as\s+\w+)?\s*,?\s*\}\s*from\b/.test(match[0]));
+      }
+      if (!allowed) sites.push({ file, imports: target });
     }
   }
   return sites;
 }
-
-/**
- * What the GitHub client may not import: it reads and writes GitHub, and its callers save the results.
- *
- * I.e. `src/server/pullRequests/pullRequestStore` and `src/server/database/storage` match.
- */
-const githubForbidden =
-  /^src\/server\/(database\/storage|.+Store|pullRequests\/conversationImport|discussions\/threadSync)$/;
 
 /** A static `import ... from "x"` or `export ... from "x"`, a side-effect `import "x"`, or a dynamic `import("x")`. */
 const imports =
@@ -233,9 +253,13 @@ function describeSql(site: SqlSite): string {
 
 /** Names the importing file and its target. */
 function describeImport(site: ImportSite): string {
+  if (site.file.startsWith("src/server/stores/"))
+    return `${site.file} imports ${site.imports}; stores may import only shared/, database/ and stores/`;
   if (site.file.startsWith("src/server/github/"))
-    return `${site.file} imports ${site.imports}; the GitHub client leaves saving to its callers`;
+    return `${site.file} imports ${site.imports}; github/ may import only shared/, github/ and types from daemon/commands`;
+  if (routers.includes(site.file))
+    return `${site.file} imports ${site.imports}; move the store call into the feature module`;
   return site.file.startsWith("src/shared/")
     ? `${site.file} imports ${site.imports}; src/shared imports nothing from the client or server`
-    : `${site.file} imports ${site.imports} at runtime; the client imports only types from the server`;
+    : `${site.file} imports ${site.imports}; the client may import only the AppRouter type from server/trpc/router`;
 }

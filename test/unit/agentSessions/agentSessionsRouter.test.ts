@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { startSession } from "../../../src/server/agentSessions/agentSessionsRouter";
 import { createServices, stopServices, type Services } from "../../../src/server/daemon/services";
 import { Storage } from "../../../src/server/database/storage";
-import { createThread } from "../../../src/server/discussions/discussionActions";
-import { readDiscussion } from "../../../src/server/discussions/discussionThreads";
+import { createThread } from "../../../src/server/reviews/reviewThreadActions";
+import { readDiscussion } from "../../../src/server/reviews/reviewThreads";
 import { commitReview, recordPullRequest } from "../../../src/server/reviews/reviews";
-import { updateReviewPr } from "../../../src/server/reviews/reviewStore";
-import { upsertWorkingCopy } from "../../../src/server/workingCopies/workingCopyStore";
-import { reviewAlias } from "../../../src/shared/reviewAlias";
+import { updateReviewPr } from "../../../src/server/stores/reviewStore";
+import { upsertWorkingCopy } from "../../../src/server/stores/workingCopyStore";
+import { reviewAlias } from "../../../src/shared/reviews/reviewAliases";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { FakeWorkingCopyProvider, gitPatch } from "../../fakes/FakeWorkingCopyProvider";
 

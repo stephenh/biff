@@ -8,10 +8,10 @@ import { createHash } from "node:crypto";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { parsePatch } from "../../../src/client/viewer/patches";
 import { captureHunkTexts } from "../../../src/shared/diffs/hunkText";
-import { hunkApprovals, needsPrComparison } from "../../../src/server/progress/logicalHunks";
-import { upsertLogicalHunk } from "../../../src/server/progress/hunkStore";
-import { insertReviewIfMissing } from "../../../src/server/reviews/reviewStore";
-import { newReviewId } from "../../../src/server/reviews/reviews";
+import { hunkApprovals, needsPrComparison } from "../../../src/server/reviews/logicalHunks";
+import { upsertLogicalHunk } from "../../../src/server/stores/logicalHunkStore";
+import { insertReviewIfMissing, newReviewId } from "../../../src/server/reviews/reviews";
+import type { ReviewId } from "../../../src/shared/reviews/reviews";
 
 describe("migrations", () => {
   let directory: string;
@@ -497,7 +497,7 @@ describe("migrations", () => {
   test("the column-name upgrade keeps each local review's bookmark lookup", () => {
     // Given a version-34 database, where the lookup column is still named scope
     const db = new Database(":memory:");
-    const id = "a".repeat(64);
+    const id = "a".repeat(64) as ReviewId;
     try {
       createSchema(db);
       migrate(
@@ -566,7 +566,7 @@ describe("migrations", () => {
   test("the attachment-head upgrade keeps each review's last attached head and base", () => {
     // Given a version-40 database, where the table is still named thread_comparisons
     const db = new Database(":memory:");
-    const id = "a".repeat(64);
+    const id = "a".repeat(64) as ReviewId;
     try {
       createSchema(db);
       migrate(db);
@@ -683,7 +683,7 @@ describe("migrations", () => {
         schemaMigrations.filter((migration) => migration.version < 46),
       );
       // And a PR imported at 'today' whose reply was saved without its text
-      insertReviewIfMissing(db, "example/repo/1", "a".repeat(64));
+      insertReviewIfMissing(db, "example/repo/1", "a".repeat(64) as ReviewId);
       db.exec(`INSERT INTO repositories (id) VALUES ('example/repo');
         INSERT INTO prs (id,number,title,url,repository,author,is_draft,updated_at,activity_updated)
           VALUES ('example/repo/1',1,'PR','u','example/repo','a',0,'today','today');
@@ -712,7 +712,7 @@ describe("migrations", () => {
         schemaMigrations.filter((migration) => migration.version < 48),
       );
       // And a reply saved without its text
-      insertReviewIfMissing(db, "example/repo/1", "a".repeat(64));
+      insertReviewIfMissing(db, "example/repo/1", "a".repeat(64) as ReviewId);
       db.exec(`INSERT INTO review_threads (id,review_id,kind,resolved,human_sequence,thread_key)
           VALUES ('thread','${"a".repeat(64)}','github',0,0,'inline:7');
         INSERT INTO review_messages (id,thread_id,author,body,created_at,sequence,github_pr,github_id,body_known)
@@ -738,7 +738,7 @@ describe("migrations", () => {
         schemaMigrations.filter((migration) => migration.version < 50),
       );
       // And a thread started in Biff, a pending review comment, and a thread started on GitHub
-      insertReviewIfMissing(db, "example/repo/1", "a".repeat(64));
+      insertReviewIfMissing(db, "example/repo/1", "a".repeat(64) as ReviewId);
       db.exec(`INSERT INTO review_threads (id,review_id,kind,resolved,human_sequence) VALUES
         ('biff','${"a".repeat(64)}',NULL,0,0),
         ('pending','${"a".repeat(64)}','review',0,0),
@@ -798,7 +798,7 @@ describe("migrations", () => {
         schemaMigrations.filter((migration) => migration.version < 51),
       );
       // And a saved summary with one publication receipt
-      insertReviewIfMissing(db, "example/repo/1", "a".repeat(64));
+      insertReviewIfMissing(db, "example/repo/1", "a".repeat(64) as ReviewId);
       db.exec(`INSERT INTO review_draft_state VALUES ('${"a".repeat(64)}',3,'Pending summary','head');
         INSERT INTO review_draft_receipts VALUES ('${"a".repeat(64)}','publication','123');`);
 
@@ -1281,7 +1281,7 @@ function version35Database(): Database {
     ALTER TABLE agent_sessions RENAME COLUMN finished_human_sequence TO human_sequence;
     ALTER TABLE agent_sessions ADD COLUMN sequence INTEGER NOT NULL DEFAULT 0;
     DELETE FROM schema_migrations WHERE version=36;`);
-  const id = "a".repeat(64);
+  const id = "a".repeat(64) as ReviewId;
   insertReviewIfMissing(db, "collaboration/session", id);
   db.query("UPDATE reviews SET discussion_version=3 WHERE id=?").run(id);
   db.query(

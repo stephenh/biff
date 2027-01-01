@@ -1,43 +1,48 @@
 import { type } from "arktype";
 import { TRPCError } from "@trpc/server";
-import { queryReviewByAlias } from "../reviews/reviewStore";
+import { queryReviewByAlias } from "../stores/reviewStore";
 import { findOrCreateReview } from "../reviews/reviews";
-import type { ReviewId } from "../../shared/reviews/reviews";
-import { reviewAlias } from "../../shared/reviewAlias";
+import type {
+  ReviewId,
+  PullRequestRef as PullRequestRefValue,
+  WorkingCopyReviewRef as WorkingCopyReviewRefValue,
+  ReviewRef as ReviewRefValue,
+} from "../../shared/reviews/reviews";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import type { ApiContext, ProcedureContext } from "./init";
 
-/** A GitHub PR, named as `owner/name` plus its number. */
-export const PullRequestRef = type({
+/** Require an `owner/name` repository and a positive integer PR number. */
+export const PullRequestRef = type.declare<PullRequestRefValue>().type({
   repo: /^[\w.-]+\/[\w.-]+$/,
   number: "number.integer > 0",
 });
-export type PullRequestRef = typeof PullRequestRef.infer;
 
 /**
  * A local review in one registered working copy.
  *
  * `id` is either a durable review ID (64 hex characters) or a jj change ID (32 letters k–z).
  */
-export const WorkingCopyReviewRef = type({
+export const WorkingCopyReviewRef = type.declare<WorkingCopyReviewRefValue>().type({
   workingCopy: "string > 0",
   id: /^(?:[k-z]{32}|[a-f0-9]{64})$/,
 });
-export type WorkingCopyReviewRef = typeof WorkingCopyReviewRef.infer;
 
 /** Either kind of review; procedures that work for both take this. */
-export const ReviewRef = PullRequestRef.or(WorkingCopyReviewRef);
-export type ReviewRef = typeof ReviewRef.infer;
+export const ReviewRef = type
+  .declare<ReviewRefValue>()
+  .type(PullRequestRef.or(WorkingCopyReviewRef));
 
 /**
  * A PR, or a local review by its durable review ID.
  *
  * Unlike `ReviewRef`, a jj change ID is not accepted: discussions and reconciliation belong to a logical review, not a change.
  */
-export const DurableReviewRef = PullRequestRef.or({
-  workingCopy: "string > 0",
-  id: /^[a-f0-9]{64}$/,
-});
-export type DurableReviewRef = typeof DurableReviewRef.infer;
+export const DurableReviewRef = type.declare<ReviewRefValue>().type(
+  PullRequestRef.or({
+    workingCopy: "string > 0",
+    id: /^[a-f0-9]{64}$/,
+  }),
+);
 
 /**
  * The alias a request names a review by: `owner/name/12` for a PR, or `jj/<workingCopy>/<review>` for a local review.
@@ -45,7 +50,7 @@ export type DurableReviewRef = typeof DurableReviewRef.infer;
  * Aliases map to a `reviews.id` through `review_aliases`. Reconciliation jobs and discussion edits stay keyed by
  * alias, because a merge can move it to another review while they wait on GitHub.
  */
-export async function requestAlias(ctx: ApiContext, ref: ReviewRef): Promise<string> {
+export async function requestAlias(ctx: ApiContext, ref: ReviewRefValue): Promise<string> {
   // Local routes only serve registered working copies, never an arbitrary path the browser names.
   if (
     !("repo" in ref) &&
@@ -61,7 +66,7 @@ export async function requestAlias(ctx: ApiContext, ref: ReviewRef): Promise<str
 /** The review a request names, created on first use. Writes use this. */
 export async function findOrCreateReviewId(
   ctx: ProcedureContext,
-  ref: ReviewRef,
+  ref: ReviewRefValue,
 ): Promise<ReviewId> {
   return findOrCreateAliasReviewId(ctx, await requestAlias(ctx, ref));
 }
@@ -69,7 +74,7 @@ export async function findOrCreateReviewId(
 /** The review a request names, if it has one. Reads use this, so looking never creates a review. */
 export async function findReviewId(
   ctx: ProcedureContext,
-  ref: ReviewRef,
+  ref: ReviewRefValue,
 ): Promise<ReviewId | undefined> {
   return findAliasReviewId(ctx, await requestAlias(ctx, ref));
 }

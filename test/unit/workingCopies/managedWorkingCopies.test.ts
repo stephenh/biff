@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { runCommand } from "../../../src/server/daemon/commands";
-import type { AgentTurn } from "../../../src/server/agentSessions/agentRuns";
+import type { AgentTurn } from "../../../src/server/reviews/agentRuns";
 import { stopServices, type Services } from "../../../src/server/daemon/services";
 import { Storage } from "../../../src/server/database/storage";
 import { answerQuestion } from "../../../src/server/insights/insights";

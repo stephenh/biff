@@ -1,5 +1,5 @@
 import type { FileDiffMetadata, VirtualizedFileDiff, Virtualizer } from "@pierre/diffs";
-import type { ReviewLine } from "../../shared/discussions/discussion";
+import type { ReviewLine } from "../../shared/reviews/reviewThreads";
 import { lineLocation } from "../navigation/navigation";
 
 /** Source coordinates survive native context hydration; unified renderer indexes do not. */

@@ -1,13 +1,16 @@
 import type { ReviewIdentity, ReviewId } from "../../../src/shared/reviews/reviews";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
-import { recordPullRequest, findOrCreateReview } from "../../../src/server/reviews/reviews";
 import {
-  readDiscussion,
-  updateDiscussion,
-} from "../../../src/server/discussions/discussionThreads";
-import type { ReviewThread } from "../../../src/shared/discussions/discussion";
-import { storeLocalSnapshot, storePullRequest } from "../../../src/server/reviews/reviewStore";
+  commitReview,
+  storePullRequest,
+  recordPullRequest,
+  findOrCreateReview,
+} from "../../../src/server/reviews/reviews";
+import { readDiscussion, updateDiscussion } from "../../../src/server/reviews/reviewThreads";
+import { storeLocalSnapshot } from "../../../src/server/reviews/localReviews";
+import { queryReviewMetadata } from "../../../src/server/stores/reviewStore";
+import { newReviewThread } from "../../support/reviewThreads";
 
 describe("reviewPersistence", () => {
   let storage: Storage;
@@ -18,10 +21,28 @@ describe("reviewPersistence", () => {
     await storage.close();
   });
 
+  test("refreshing a session with the old PR review ID records its commit on the linked review", async () => {
+    // Given an agent session on the PR before Biff links it to the bookmark
+    seedLink();
+    const remote = await findOrCreateReview(storage, "example/repo/1");
+    await commitReview(storage, "workingCopy", "shared", remote.id);
+    // And Biff merges the PR review into the local review
+    const linked = await recordPullRequest(storage, "example/repo/1", ["shared"], false, "shared");
+    // When the session refreshes with the old ID
+    const refreshed = await commitReview(storage, "workingCopy", "next", remote.id);
+    // Then the session uses the local review and its history includes the new commit
+    expect(linked.id).not.toEqual(remote.id);
+    expect(refreshed).toEqual(linked.id);
+    expect(queryReviewMetadata(storage.db, linked.id).commits).toEqual(["shared", "next"]);
+  });
+
   test("editing one thread does not rewrite an unchanged sibling", async () => {
     // Given two discussion threads and a database rejecting writes to the untouched sibling
     await updateDiscussion(storage, "example/repo/1", (discussion) => {
-      discussion.threads.push(thread("edited"), thread("untouched"));
+      discussion.threads.push(
+        newReviewThread({ id: "edited", body: "Original", humanChangeVersion: 1 }),
+        newReviewThread({ id: "untouched", body: "Original", humanChangeVersion: 1 }),
+      );
     });
     storage.db
       .exec(`CREATE TRIGGER protect_sibling BEFORE UPDATE ON review_threads WHEN OLD.id='untouched'
@@ -40,11 +61,13 @@ describe("reviewPersistence", () => {
     ).toEqual(["Revised", "Original"]);
   });
 
-  test("a failed new discussion edit creates neither identity nor threads", async () => {
+  test("a failed first edit leaves the review unsaved", async () => {
     // Given an unknown review scope
     // When an edit fails after changing its in-memory discussion
     await updateDiscussion(storage, "example/repo/1", (discussion) => {
-      discussion.threads.push(thread("unsaved"));
+      discussion.threads.push(
+        newReviewThread({ id: "unsaved", body: "Original", humanChangeVersion: 1 }),
+      );
       throw new Error("Remote edit failed");
     }).catch(() => {});
 
@@ -125,8 +148,8 @@ describe("reviewPersistence", () => {
    * Save a local review "local" whose bookmark tip is "shared", and a PR review "remote" whose head
    * is "shared", without linking them.
    *
-   * The store functions skip the `linkReviews` call that `findOrCreateLocalReview` and
-   * `recordPullRequest` make, so the test's own `recordPullRequest` does the linking.
+   * Use `storeLocalSnapshot` and `storePullRequest` so only the test's call to `recordPullRequest`
+   * links the reviews.
    */
   function seedLink(): void {
     const revision = {
@@ -160,24 +183,3 @@ describe("reviewPersistence", () => {
     })();
   }
 });
-
-/** Give each saved thread independent synthetic message identity and anchor evidence. */
-function thread(id: string): ReviewThread {
-  return {
-    id,
-    kind: "biff",
-    resolved: false,
-    humanChangeVersion: 1,
-    anchor: {
-      path: "file.ts",
-      side: "RIGHT",
-      line: 1,
-      endLine: 1,
-      commitId: "head",
-      excerpt: "after();",
-    },
-    messages: [
-      { id: `${id}-message`, author: "user", body: "Original", sequence: 1, createdAt: "today" },
-    ],
-  };
-}

@@ -1,18 +1,18 @@
+import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import type { Storage } from "../database/storage";
-import type { LocalSnapshot } from "../../shared/workingCopies/workingCopies";
+import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import type { ReviewId } from "../../shared/reviews/reviews";
 import {
-  insertReviewIfMissing,
+  insertReview,
+  updateReviewPrState,
   queryReviewByAlias,
-  queryHasSnapshotCommit,
   updateReviewClosed,
   queryReviewById,
-  storeCommitReview,
-  storeLocalSnapshot,
-  storePullRequest,
   type StoredReview,
-} from "./reviewStore";
+} from "../stores/reviewStore";
+import { insertReviewAlias, insertReviewAliasIfMissing } from "../stores/reviewAliasStore";
+import { queryHasSnapshotCommit, upsertReviewCommits } from "../stores/reviewCommitStore";
 import { linkReviews } from "./reviewMerge";
 
 /**
@@ -27,28 +27,20 @@ export function findOrCreateReview(storage: Storage, alias: string): Promise<Sto
 }
 
 /**
- * The review a bookmark snapshot belongs to, creating it if needed, and record the snapshot's commits and changes.
+ * The review an alias names, inserting the review and its alias if there isn't one.
  *
- * A JJ review follows its changes and commits, and a Git review follows its branch. Old snapshot
- * aliases keep working.
- *
- * In JJ, reusing a bookmark name doesn't keep the review. The bookmark gets a new review when its
- * changes and commits share nothing with the old ones, or when the old review has ended. A local
- * review links to a PR only when Biff has seen its tip as a PR head. For an empty, unbookmarked
- * JJ working commit, Biff also records its parent as a tip if it belongs to the same review.
+ * Call it only inside a transaction. Inserting writes two rows, the review and its alias. If the
+ * second insert fails, the caller's transaction rolls back the first, so no review lacks an alias.
+ * `id` is the new review's ID, from `newReviewId`; an existing review keeps its own. Code outside a
+ * transaction calls `findOrCreateReview` in `reviews.ts`, which also waits behind other review
+ * writes and commits.
  */
-export function findOrCreateLocalReview(
-  storage: Storage,
-  snapshot: LocalSnapshot,
-  fresh = false,
-): Promise<StoredReview> {
-  return storage.serialize("review", async () =>
-    storage.db.transaction(() => {
-      const id = storeLocalSnapshot(storage.db, snapshot, fresh, newReviewId());
-      linkReviews(storage);
-      return queryReviewById(storage.db, id)!;
-    })(),
-  );
+export function insertReviewIfMissing(db: Database, alias: string, id: ReviewId): StoredReview {
+  const existing = queryReviewByAlias(db, alias);
+  if (existing) return existing;
+  insertReview(db, id);
+  insertReviewAlias(db, alias, id);
+  return { id, closed: false };
 }
 
 /**
@@ -72,6 +64,21 @@ export function recordPullRequest(
   );
 }
 
+/** Save the PR and its history in the caller's transaction, before linking it to a local review. */
+export function storePullRequest(
+  db: Database,
+  pr: string,
+  newId: ReviewId,
+  commits: string[],
+  closed: boolean,
+  head?: string,
+): void {
+  const review = insertReviewIfMissing(db, pr, newId);
+  updateReviewPrState(db, review.id, pr, closed);
+  upsertReviewCommits(db, review.id, "commit_position", commits);
+  if (head) upsertReviewCommits(db, review.id, "pr_head_position", [head]);
+}
+
 /**
  * Record an agent session's commit on its review, and return the review's ID.
  *
@@ -88,8 +95,15 @@ export function commitReview(
 ): Promise<ReviewId> {
   return storage.serialize("review", async () =>
     storage.db.transaction(() => {
-      storeCommitReview(storage.db, workingCopy, commitId, id);
-      return id;
+      const db = storage.db;
+      const alias = reviewAlias({ workingCopy, id });
+      const existing = queryReviewById(db, id);
+      // A PR's review can exist without an alias for this working copy, so add only the alias.
+      if (existing) insertReviewAliasIfMissing(db, alias, id);
+      // If Biff merged the PR review while the session waited, its alias now names the local review.
+      const review = existing ?? insertReviewIfMissing(db, alias, id);
+      upsertReviewCommits(db, review.id, "commit_position", [commitId]);
+      return review.id;
     })(),
   );
 }
@@ -108,7 +122,8 @@ export function requireReviewSnapshot(
   commitId: string,
 ): Promise<void> {
   return storage.serialize("review", async () => {
-    if (!queryHasSnapshotCommit(storage.db, alias, commitId))
+    const review = queryReviewByAlias(storage.db, alias);
+    if (!review || !queryHasSnapshotCommit(storage.db, review.id, commitId))
       throw new Error("This snapshot does not belong to the review. Refresh before commenting.");
   });
 }

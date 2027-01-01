@@ -1,5 +1,5 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type { ReviewLine } from "../../shared/discussions/discussion";
+import type { ReviewLine } from "../../shared/reviews/reviewThreads";
 import { selectedSourceText, textPointIndex, type TextPoint } from "./selectedSourceText";
 import { lineLocation } from "../navigation/navigation";
 import { rowLineIndex } from "./diffViewport";
