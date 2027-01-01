@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { Conversation, GitHubComment } from "../../shared/discussions/githubComments";
 import type { PendingComment } from "../../shared/discussions/pendingReview";
-import { updateReviewPr, insertReviewIfMissing, queryReviewByAlias } from "../reviews/reviewStore";
+import { updateReviewPr, insertReviewIfMissing, queryReviewByAlias } from "../stores/reviewStore";
 import {
   matchesSubmittedText,
   publicationMarkerIds,
@@ -31,8 +31,8 @@ import {
   updateThreadKey,
   queryThreadWithKey,
   queryUnpublishedMessage,
-} from "../discussions/threadStore";
-import { insertGitHubAnchorIfMissing } from "../discussions/anchorStore";
+} from "../stores/threadStore";
+import { insertGitHubAnchorIfMissing } from "../stores/anchorStore";
 import {
   queryHasPullRequest,
   updateConversationStale,
@@ -42,7 +42,7 @@ import {
   upsertReview,
   storeSummary,
   updateConversationRefreshedAt,
-} from "./pullRequestStore";
+} from "../stores/pullRequestStore";
 
 /**
  * Import a PR's whole conversation from GitHub: its comments, replies and reviews.

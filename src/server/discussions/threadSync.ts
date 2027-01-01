@@ -2,10 +2,10 @@ import { savePendingReview, readPendingReview } from "./pendingReviews";
 import { notifyDiscussion, updateDiscussion, readDiscussion } from "./discussionThreads";
 import { needsPrComparison, recordLatestHunks } from "../progress/logicalHunks";
 import { beginHunkGeneration } from "../progress/hunkGenerations";
-import { queryHasHunks } from "../progress/hunkStore";
-import { queryFollowsReview } from "../inbox/inboxStore";
-import { queryAttachmentHead, upsertAttachmentHead } from "./anchorStore";
-import { queryReviewByAlias } from "../reviews/reviewStore";
+import { queryHasHunks } from "../stores/hunkStore";
+import { queryFollowsReview } from "../stores/inboxStore";
+import { queryAttachmentHead, upsertAttachmentHead } from "../stores/anchorStore";
+import { queryReviewByAlias } from "../stores/reviewStore";
 import { recordPullRequest, findOrCreateReview } from "../reviews/reviews";
 import {
   anchorComment,

@@ -9,8 +9,8 @@ import type {
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import type { HunkText } from "../../shared/diffs/hunkText";
 import type { ReviewId } from "../../shared/reviews/reviews";
-import { queryReconciledCursors } from "../reviews/reviewStore";
-import { updateAnchorsToHunk } from "../discussions/anchorStore";
+import { queryReconciledCursors } from "./reviewStore";
+import { updateAnchorsToHunk } from "./anchorStore";
 
 interface LogicalHunkRow {
   id: string;

@@ -6,7 +6,7 @@ import {
   findOrCreateReview,
 } from "../../../src/server/reviews/reviews";
 import { commentReadsByAlias } from "../../../src/server/discussions/commentReads";
-import { queryReviewMetadata } from "../../../src/server/reviews/reviewStore";
+import { queryReviewMetadata } from "../../../src/server/stores/reviewStore";
 import { hunkApprovals } from "../../../src/server/progress/logicalHunks";
 import { reviewReconciliation } from "../../../src/server/reviews/reconciliationJobs";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";

@@ -6,17 +6,17 @@ import type {
   GitHubComment,
 } from "../../shared/discussions/githubComments";
 import type { Storage } from "../database/storage";
-import { queryReviewByAlias } from "../reviews/reviewStore";
+import { queryReviewByAlias } from "../stores/reviewStore";
 import { commentReadsByAlias } from "../discussions/commentReads";
-import { queryCommentReads } from "../discussions/commentReadStore";
+import { queryCommentReads } from "../stores/commentReadStore";
 import type { ReviewId } from "../../shared/reviews/reviews";
 import {
   queryAgentMessages,
   queryGitHubMessageEvents,
   queryGitHubMessages,
-} from "../discussions/threadStore";
-import { queryAttachmentsByThread } from "../discussions/anchorStore";
-import { queryReviewComments, queryReviewEvents } from "./pullRequestStore";
+} from "../stores/threadStore";
+import { queryAttachmentsByThread } from "../stores/anchorStore";
+import { queryReviewComments, queryReviewEvents } from "../stores/pullRequestStore";
 import { commentReadKey, relevantComments } from "../../shared/discussions/commentActivity";
 
 /**

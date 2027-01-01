@@ -4,11 +4,11 @@ import { parsePatchFiles } from "@pierre/diffs";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { captureHunkTexts } from "../../../src/shared/diffs/hunkText";
 import { Storage } from "../../../src/server/database/storage";
-import { insertReviewIfMissing } from "../../../src/server/reviews/reviewStore";
+import { insertReviewIfMissing } from "../../../src/server/stores/reviewStore";
 import { hunkApprovals, recordLatestHunks } from "../../../src/server/progress/logicalHunks";
 import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
-import { storeMergedHunks } from "../../../src/server/progress/hunkStore";
-import { queryHunkHistory, querySeenHunks } from "../../../src/server/progress/hunkStore";
+import { storeMergedHunks } from "../../../src/server/stores/hunkStore";
+import { queryHunkHistory, querySeenHunks } from "../../../src/server/stores/hunkStore";
 import { seeHunk } from "../../../src/server/progress/hunkHistory";
 import {
   settleReviewReconciliations,

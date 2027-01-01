@@ -13,7 +13,7 @@ import type { ReviewId } from "../../../src/shared/reviews/reviews";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
-import { queryReviewMetadata } from "../../../src/server/reviews/reviewStore";
+import { queryReviewMetadata } from "../../../src/server/stores/reviewStore";
 
 describe("reviewStore", () => {
   let directory: string;

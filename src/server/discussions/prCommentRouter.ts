@@ -8,7 +8,7 @@ import type {
 import { editOrDeleteInDiscussion } from "./discussionActions";
 import { markRead, notifyDiscussion, updateDiscussion } from "./discussionThreads";
 import { refreshConversation, saveCommentReceipt } from "../pullRequests/conversationImport";
-import { updateGitHubCommentResolved } from "./threadStore";
+import { updateGitHubCommentResolved } from "../stores/threadStore";
 import { procedure } from "../trpc/init";
 import { PullRequestRef } from "../trpc/refs";
 import { reviewAlias } from "../../shared/reviewAlias";

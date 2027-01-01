@@ -1,6 +1,6 @@
 import { AgentSessions } from "../agentSessions/agentSessions";
 import { AgentRuns, type ExecuteTurn } from "../agentSessions/agentRuns";
-import { updateInterruptedRuns } from "../agentSessions/agentRunStore";
+import { updateInterruptedRuns } from "../stores/agentRunStore";
 import { Publication } from "../discussions/publication";
 import { ThreadSync } from "../discussions/threadSync";
 import type { GitHubClient } from "../github/githubClient";

@@ -5,7 +5,7 @@ import type {
   Discussion,
   CommentHunkAnchor,
 } from "../../shared/discussions/discussion";
-import { upsertLogicalHunk, queryHunkById } from "../progress/hunkStore";
+import { upsertLogicalHunk, queryHunkById } from "../stores/hunkStore";
 import { perStorage, type Storage } from "../database/storage";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -14,9 +14,13 @@ import {
   insertReviewIfMissing,
   queryReviewByAlias,
   type StoredReview,
-} from "../reviews/reviewStore";
+} from "../stores/reviewStore";
 import type { ReviewId } from "../../shared/reviews/reviews";
-import { insertCommentReads, queryCommentReads, deleteCommentRead } from "./commentReadStore";
+import {
+  insertCommentReads,
+  queryCommentReads,
+  deleteCommentRead,
+} from "../stores/commentReadStore";
 import {
   queryAnchoredThreadRows,
   deleteMessage,
@@ -29,17 +33,17 @@ import {
   updateMessageDeleted,
   type MessageRow,
   type ThreadRow,
-} from "./threadStore";
+} from "../stores/threadStore";
 import {
   insertAnchor,
   updateAnchorHunk,
   queryAttachment,
   queryLatestAnchor,
   storeAttachment,
-} from "./anchorStore";
+} from "../stores/anchorStore";
 import { newReviewId } from "../reviews/reviews";
-import { queryLatestRun, upsertAgentRun } from "../agentSessions/agentRunStore";
-import { queryHasOpenSession } from "../agentSessions/agentSessionStore";
+import { queryLatestRun, upsertAgentRun } from "../stores/agentRunStore";
+import { queryHasOpenSession } from "../stores/agentSessionStore";
 import { openCodePrefix, sessionCutoff } from "../../shared/agentSession";
 
 /**

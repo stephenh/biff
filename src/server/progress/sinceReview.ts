@@ -1,13 +1,13 @@
 import type { Database } from "bun:sqlite";
 import type { HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import type { SinceReview } from "../../shared/progress/sinceReview";
-import { queryReconciledCursors, queryReviewPr } from "../reviews/reviewStore";
+import { queryReconciledCursors, queryReviewPr } from "../stores/reviewStore";
 import type { ReviewId } from "../../shared/reviews/reviews";
 import {
   queryLatestSubmittedReview,
   queryReviewByGitHubId,
   updateReviewBase,
-} from "../pullRequests/pullRequestStore";
+} from "../stores/pullRequestStore";
 import {
   updateSinceReviewCleared,
   upsertLogicalHunk,
@@ -15,7 +15,7 @@ import {
   updateExistingSinceReview,
   updateSinceReviewReset,
   querySinceReviewHunks,
-} from "./hunkStore";
+} from "../stores/hunkStore";
 
 /**
  * The hunks the reader is about to submit a review of: those at `head` in the last comparison.

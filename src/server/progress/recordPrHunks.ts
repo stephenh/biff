@@ -9,8 +9,8 @@ import type { PullRequestDiff } from "../../shared/pullRequests/pullRequests";
 import type { GitHubClient } from "../github/githubClient";
 import type { FileSources } from "../pullRequests/fileSources";
 import type { ReconciliationReporter } from "../reviews/reconciliationJobs";
-import { queryNeedsHunkHistory } from "./hunkStore";
-import { queryReviewByAlias } from "../reviews/reviewStore";
+import { queryNeedsHunkHistory } from "../stores/hunkStore";
+import { queryReviewByAlias } from "../stores/reviewStore";
 import { parsePrAlias } from "../../shared/reviewAlias";
 import type { ReviewId } from "../../shared/reviews/reviews";
 

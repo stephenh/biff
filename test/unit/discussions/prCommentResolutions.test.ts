@@ -6,7 +6,7 @@ import { importConversation } from "../../../src/server/pullRequests/conversatio
 import {
   storeSummary,
   updateConversationRefreshedAt,
-} from "../../../src/server/pullRequests/pullRequestStore";
+} from "../../../src/server/stores/pullRequestStore";
 import { isCommentResolved } from "../../../src/shared/discussions/commentActivity";
 import type { GitHubComment } from "../../../src/shared/discussions/githubComments";
 import { createCaller } from "../../../src/server/trpc/router";

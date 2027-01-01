@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
 import { PullRequestSync } from "../../../src/server/pullRequests/pullRequestSync";
 import { readConversation } from "../../../src/server/pullRequests/conversation";
-import { queryPullRequestRow } from "../../../src/server/pullRequests/pullRequestStore";
+import { queryPullRequestRow } from "../../../src/server/stores/pullRequestStore";
 import type { GitHubComment } from "../../../src/shared/discussions/githubComments";
 import { FakeGitHub, idleThreadSync, type FakePullRequest } from "../../fakes/FakeGitHub";
 

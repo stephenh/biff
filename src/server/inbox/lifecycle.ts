@@ -5,13 +5,13 @@ import {
   queryPullRequestRow,
   queryViewerRequestedAt,
   updateLifecycle,
-} from "../pullRequests/pullRequestStore";
+} from "../stores/pullRequestStore";
 import {
   insertUserStateIfMissing,
   queryTrackedPr,
   updateAutoArchived,
   updateMissedReview,
-} from "./inboxStore";
+} from "../stores/inboxStore";
 
 /** What GitHub says about whether a PR is open, closed or merged. Times are ISO strings. */
 export type Lifecycle = Pick<TrackedPullRequest, "state" | "closedAt" | "mergedAt">;

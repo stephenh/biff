@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { insertReviewIfMissing } from "../../src/server/reviews/reviewStore";
+import { insertReviewIfMissing } from "../../src/server/stores/reviewStore";
 import type { ReviewId } from "../../src/shared/reviews/reviews";
 import { newReviewId } from "../../src/server/reviews/reviews";
 

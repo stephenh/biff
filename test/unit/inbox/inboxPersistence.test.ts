@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
-import { updateStatus, storeSummary } from "../../../src/server/pullRequests/pullRequestStore";
+import { updateStatus, storeSummary } from "../../../src/server/stores/pullRequestStore";
 import { newChangesStatus, reviewWaitingStatus } from "../../../src/server/inbox/newChanges";
-import { updateReviewableChanges } from "../../../src/server/inbox/inboxStore";
+import { updateReviewableChanges } from "../../../src/server/stores/inboxStore";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { openInbox } from "../../support/openInbox";
 

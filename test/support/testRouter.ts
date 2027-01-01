@@ -4,10 +4,7 @@ import type { Services } from "../../src/server/daemon/services";
 import { startSession } from "../../src/server/agentSessions/agentSessionsRouter";
 import type { AgentSession } from "../../src/shared/agentSession";
 import type { PullRequestRef } from "../../src/server/trpc/refs";
-import {
-  deleteWorkingCopy,
-  upsertWorkingCopy,
-} from "../../src/server/workingCopies/workingCopyStore";
+import { deleteWorkingCopy, upsertWorkingCopy } from "../../src/server/stores/workingCopyStore";
 import {
   commitAt,
   type FakeGitHub,

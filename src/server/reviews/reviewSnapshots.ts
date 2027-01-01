@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import type { Database } from "bun:sqlite";
 import type { LocalSnapshot } from "../../shared/workingCopies/workingCopies";
-import { insertSnapshot, querySnapshotIdByDigest, querySnapshotJson } from "./reviewSnapshotStore";
+import {
+  insertSnapshot,
+  querySnapshotIdByDigest,
+  querySnapshotJson,
+} from "../stores/reviewSnapshotStore";
 
 /**
  * Save an agent session's snapshot, or find an identical saved one.

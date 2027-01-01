@@ -19,7 +19,7 @@ import type { GitHubComment } from "../../../src/shared/discussions/githubCommen
 import type { PendingReview } from "../../../src/shared/discussions/pendingReview";
 import { createApi } from "../../../src/server/daemon/api";
 import { importConversation } from "../../../src/server/pullRequests/conversationImport";
-import { queryReviewMetadata } from "../../../src/server/reviews/reviewStore";
+import { queryReviewMetadata } from "../../../src/server/stores/reviewStore";
 import { commentHunks } from "../../../src/shared/discussions/commentHunks";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";

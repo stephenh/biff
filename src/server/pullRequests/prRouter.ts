@@ -7,7 +7,7 @@ import {
 } from "../reviews/reconciliationJobs";
 import { beginHunkGeneration } from "../progress/hunkGenerations";
 import { recordPrHunks } from "../progress/recordPrHunks";
-import { queryReviewByAlias } from "../reviews/reviewStore";
+import { queryReviewByAlias } from "../stores/reviewStore";
 import { recordPullRequest } from "../reviews/reviews";
 import type { Services } from "../daemon/services";
 import { readSinceReview } from "../progress/sinceReview";

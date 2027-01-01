@@ -6,7 +6,7 @@ import { overviewAndStatus } from "../../../src/server/github/githubClient";
 import {
   updateGitHubMessage,
   updateGitHubResolution,
-} from "../../../src/server/discussions/threadStore";
+} from "../../../src/server/stores/threadStore";
 import { readConversation } from "../../../src/server/pullRequests/conversation";
 import { saveCommentReceipt } from "../../../src/server/pullRequests/conversationImport";
 import { Storage } from "../../../src/server/database/storage";

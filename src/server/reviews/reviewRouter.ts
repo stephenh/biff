@@ -12,7 +12,7 @@ import {
   queryComparisonHunks,
   queryHunkHistory,
   querySeenHunks,
-} from "../progress/hunkStore";
+} from "../stores/hunkStore";
 import { approvedPredecessors } from "../progress/approvedPredecessors";
 import { seeHunk } from "../progress/hunkHistory";
 import {

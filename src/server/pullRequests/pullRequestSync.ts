@@ -12,7 +12,7 @@ import { forEachLimited } from "../daemon/commands";
 import type { Storage } from "../database/storage";
 import { autoReadComments } from "../discussions/commentReads";
 import { notifyDiscussion } from "../discussions/discussionThreads";
-import { queryGitHubMessageUpdatedAt } from "../discussions/threadStore";
+import { queryGitHubMessageUpdatedAt } from "../stores/threadStore";
 import type { ThreadSync } from "../discussions/threadSync";
 import type { GitHubClient, GitHubThread } from "../github/githubClient";
 import {
@@ -24,14 +24,14 @@ import {
   updateUnarchived,
   upsertQueueError,
   upsertTrackedPr,
-} from "../inbox/inboxStore";
+} from "../stores/inboxStore";
 import { saveLifecycle, type Lifecycle } from "../inbox/lifecycle";
 import { followLatestReview } from "../inbox/newChanges";
 import { clearAbsentPrFollowUps, reconcileFollowUpThreads } from "../progress/followUps";
 import { beginHunkGeneration } from "../progress/hunkGenerations";
 import { needsFollowUpDiff, parsePatchHunks } from "../progress/logicalHunks";
 import { findOrCreateReview } from "../reviews/reviews";
-import { queryReviewByAlias } from "../reviews/reviewStore";
+import { queryReviewByAlias } from "../stores/reviewStore";
 import { importConversation, importResolutions } from "./conversationImport";
 import {
   queryHasPullRequest,
@@ -46,7 +46,7 @@ import {
   updateRefreshError,
   updateRefreshSuccess,
   updateStatus,
-} from "./pullRequestStore";
+} from "../stores/pullRequestStore";
 
 /** How old a PR's saved data may get while the PR is on screen. */
 const pageInterval = 60_000;

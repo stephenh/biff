@@ -6,7 +6,7 @@ import {
   queryPullRequestStatus,
   updateStatus,
   storeSummary,
-} from "../../../src/server/pullRequests/pullRequestStore";
+} from "../../../src/server/stores/pullRequestStore";
 import { conversationEvents } from "../../../src/server/pullRequests/conversation";
 import {
   importConversation,

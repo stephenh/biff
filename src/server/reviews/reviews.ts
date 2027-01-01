@@ -12,7 +12,7 @@ import {
   storeLocalSnapshot,
   storePullRequest,
   type StoredReview,
-} from "./reviewStore";
+} from "../stores/reviewStore";
 import { linkReviews } from "./reviewMerge";
 
 /**

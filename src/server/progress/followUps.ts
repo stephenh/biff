@@ -7,8 +7,8 @@ import {
   storeHunkApproval,
   updateFollowUp,
   updateMissingPresence,
-} from "./hunkStore";
-import { queryOlderThanReconciledHead, queryReviewByAlias } from "../reviews/reviewStore";
+} from "../stores/hunkStore";
+import { queryOlderThanReconciledHead, queryReviewByAlias } from "../stores/reviewStore";
 import type { Storage } from "../database/storage";
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import type { ReviewId } from "../../shared/reviews/reviews";
@@ -24,8 +24,8 @@ import {
   queryInlineMessageChangedAt,
   queryThreadId,
   updateThreadFollowUp,
-} from "../discussions/threadStore";
-import { insertPlaceholderAnchor, queryHasAnchor } from "../discussions/anchorStore";
+} from "../stores/threadStore";
+import { insertPlaceholderAnchor, queryHasAnchor } from "../stores/anchorStore";
 
 /**
  * Flags visible from one source: a local review sees `local_head` presence, and a PR sees `pr_head`.

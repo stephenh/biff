@@ -14,12 +14,12 @@ import type { GitHubComment } from "../../shared/discussions/githubComments";
 import type { PullRequestSummary } from "../../shared/pullRequests/pullRequests";
 import { unreadThreadCount } from "../pullRequests/conversation";
 import { saveReviewReceipt } from "../pullRequests/conversationImport";
-import { queryReviewByAlias } from "../reviews/reviewStore";
+import { queryReviewByAlias } from "../stores/reviewStore";
 import {
   updateConversationStale,
   queryPullRequestRow,
   queryPullRequestStatus,
-} from "../pullRequests/pullRequestStore";
+} from "../stores/pullRequestStore";
 import type { PullRequestSync } from "../pullRequests/pullRequestSync";
 import { viewerReviewStatus } from "../../shared/inbox/pullRequestStatus";
 import {
@@ -44,7 +44,7 @@ import {
   type TrackedPR,
   insertUserStateIfMissing,
   queryMissedReview,
-} from "./inboxStore";
+} from "../stores/inboxStore";
 
 const day = 86_400_000;
 

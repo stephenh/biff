@@ -1,7 +1,7 @@
 import { initTRPC, TRPCError } from "@trpc/server";
 import type { Services } from "../daemon/services";
 import type { ReviewId } from "../../shared/reviews/reviews";
-import { queryReviewById } from "../reviews/reviewStore";
+import { queryReviewById } from "../stores/reviewStore";
 
 /** What every procedure call sees: the daemon's services. */
 export interface ApiContext {

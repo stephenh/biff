@@ -1,6 +1,6 @@
 import { type } from "arktype";
 import { TRPCError } from "@trpc/server";
-import { queryReviewByAlias } from "../reviews/reviewStore";
+import { queryReviewByAlias } from "../stores/reviewStore";
 import { findOrCreateReview } from "../reviews/reviews";
 import type { ReviewId } from "../../shared/reviews/reviews";
 import { reviewAlias } from "../../shared/reviewAlias";

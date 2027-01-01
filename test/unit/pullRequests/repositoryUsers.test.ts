@@ -4,7 +4,7 @@ import { FakeGitHub } from "../../fakes/FakeGitHub";
 import type { MentionUser } from "../../../src/shared/pullRequests/pullRequests";
 import { RepositoryUsers } from "../../../src/server/pullRequests/repositoryUsers";
 import { Storage } from "../../../src/server/database/storage";
-import { storeSummary } from "../../../src/server/pullRequests/pullRequestStore";
+import { storeSummary } from "../../../src/server/stores/pullRequestStore";
 import { createCaller } from "../../../src/server/trpc/router";
 import { testServices } from "../../support/testServices";
 

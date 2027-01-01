@@ -4,7 +4,7 @@ import {
   subscribeDiscussion,
 } from "../discussions/discussionThreads";
 import { hunkApprovals } from "../progress/logicalHunks";
-import { queryReviewByAlias, queryReviewById, queryReviewPr } from "../reviews/reviewStore";
+import { queryReviewByAlias, queryReviewById, queryReviewPr } from "../stores/reviewStore";
 import { identifyPatchHunks, identifyMetadata, matchesHunk } from "../../shared/diffs/hunkIdentity";
 import {
   findImportGroups,
@@ -17,7 +17,7 @@ import type { WorkingCopies } from "../workingCopies/workingCopies";
 import { commitReview } from "../reviews/reviews";
 import type { ReviewId } from "../../shared/reviews/reviews";
 import { acceptSnapshot, readSnapshot } from "../reviews/reviewSnapshots";
-import { deleteUnreferencedSnapshots } from "../reviews/reviewSnapshotStore";
+import { deleteUnreferencedSnapshots } from "../stores/reviewSnapshotStore";
 import type { Storage } from "../database/storage";
 import type { LocalSnapshot } from "../../shared/workingCopies/workingCopies";
 import type { ReviewThread } from "../../shared/discussions/discussion";
@@ -40,7 +40,7 @@ import {
   updateSessionFinished,
   updateSessionSnapshot,
   type SessionRow,
-} from "./agentSessionStore";
+} from "../stores/agentSessionStore";
 
 /**
  * How long an unreferenced snapshot is kept, so pruning never deletes a capture in use.

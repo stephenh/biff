@@ -2,16 +2,16 @@ import type { Database } from "bun:sqlite";
 import type { Storage } from "../database/storage";
 import type { PullRequestStatus } from "../../shared/pullRequests/pullRequests";
 import type { InboxPR } from "../../shared/inbox/inbox";
-import { queryReviewByAlias, queryReconciledCursors } from "../reviews/reviewStore";
+import { queryReviewByAlias, queryReconciledCursors } from "../stores/reviewStore";
 import { invalidateSinceReview } from "../progress/sinceReview";
-import { queryLatestCompletedReview, queryReviewGitHubId } from "../pullRequests/pullRequestStore";
+import { queryLatestCompletedReview, queryReviewGitHubId } from "../stores/pullRequestStore";
 import {
   queryAttention,
   queryAttentionWithReview,
   updateNewChangesCleared,
   updateChangesReceipt,
   queryWaitingReview,
-} from "./inboxStore";
+} from "../stores/inboxStore";
 
 /** The PR head and new-changes version the reader saw, so a later push isn't marked reviewed. */
 export interface NewChangesVersion {

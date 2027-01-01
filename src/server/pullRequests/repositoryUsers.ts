@@ -1,13 +1,13 @@
 import type { Storage } from "../database/storage";
 import type { MentionUser } from "../../shared/pullRequests/pullRequests";
 import type { GitHubClient } from "../github/githubClient";
-import { queryPullRequestRow } from "./pullRequestStore";
+import { queryPullRequestRow } from "../stores/pullRequestStore";
 import { prAlias } from "../../shared/reviewAlias";
 import {
   queryRepositoryUsers,
   storeRepositoryUsers,
   type RepositoryUsersSnapshot,
-} from "./repositoryUserStore";
+} from "../stores/repositoryUserStore";
 
 const week = 7 * 24 * 60 * 60 * 1000;
 

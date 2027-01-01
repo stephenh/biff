@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { updateInterruptedRuns } from "../../../src/server/agentSessions/agentRunStore";
+import { updateInterruptedRuns } from "../../../src/server/stores/agentRunStore";
 import { stopServices, type Services } from "../../../src/server/daemon/services";
 import { Storage } from "../../../src/server/database/storage";
 import { readDiscussion } from "../../../src/server/discussions/discussionThreads";

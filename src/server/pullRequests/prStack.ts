@@ -1,10 +1,10 @@
 import type { StackedPullRequest, StackPosition } from "../../shared/pullRequests/pullRequests";
 import type { Database } from "bun:sqlite";
-import { queryPrHunkProgress } from "../progress/hunkStore";
-import { queryReviewByAlias } from "../reviews/reviewStore";
+import { queryPrHunkProgress } from "../stores/hunkStore";
+import { queryReviewByAlias } from "../stores/reviewStore";
 import { prAlias } from "../../shared/reviewAlias";
 import { unreadThreadCount } from "./conversation";
-import { queryOpenPullRequests } from "./pullRequestStore";
+import { queryOpenPullRequests } from "../stores/pullRequestStore";
 
 interface Branch {
   ref: string;

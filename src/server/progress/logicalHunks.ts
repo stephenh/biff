@@ -5,13 +5,13 @@ import {
   queryReviewById,
   queryReviewPr,
   updateReconciledHead,
-} from "../reviews/reviewStore";
+} from "../stores/reviewStore";
 import type { ReviewId } from "../../shared/reviews/reviews";
 import { isCurrentHunkGeneration, type HunkGeneration } from "./hunkGenerations";
 import { identifyPatchUnits, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
-import { updateReviewableChanges } from "../inbox/inboxStore";
+import { updateReviewableChanges } from "../stores/inboxStore";
 import { invalidateSinceReview } from "./sinceReview";
-import { queryLatestSubmittedReview } from "../pullRequests/pullRequestStore";
+import { queryLatestSubmittedReview } from "../stores/pullRequestStore";
 import type { HunkText } from "../../shared/diffs/hunkText";
 import {
   upsertLogicalHunk,
@@ -24,7 +24,7 @@ import {
   queryReviewedHunks,
   storeHunkApproval,
   updatePrReviewable,
-} from "./hunkStore";
+} from "../stores/hunkStore";
 
 /** The review's approved hunks, read in the review queue, so earlier writes are visible. */
 export function hunkApprovals(storage: Storage, reviewId: ReviewId): Promise<ReviewedHunk[]> {

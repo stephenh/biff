@@ -5,7 +5,7 @@ import {
   type ActiveTimeSegment,
   type ActiveTimeSummary,
 } from "../../shared/progress/activeTime";
-import { queryActiveTimeSegments, upsertActiveTimeSegments } from "./activeTimeStore";
+import { queryActiveTimeSegments, upsertActiveTimeSegments } from "../stores/activeTimeStore";
 
 /**
  * Save browser-measured segments for the review and return its new total.

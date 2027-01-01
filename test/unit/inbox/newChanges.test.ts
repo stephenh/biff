@@ -6,7 +6,7 @@ import { hunkApprovals, updateHunkApprovals } from "../../../src/server/progress
 import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
 import { recordPrHunks } from "../../../src/server/progress/recordPrHunks";
 import { recordPullRequest } from "../../../src/server/reviews/reviews";
-import { queryReviewByAlias } from "../../../src/server/reviews/reviewStore";
+import { queryReviewByAlias } from "../../../src/server/stores/reviewStore";
 import { acknowledgeNewChanges, newChangesStatus } from "../../../src/server/inbox/newChanges";
 import { inboxMatches } from "../../../src/shared/inbox/inbox";
 import type { GitHubComment } from "../../../src/shared/discussions/githubComments";

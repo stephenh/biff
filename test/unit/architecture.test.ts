@@ -11,37 +11,37 @@ import { Storage } from "../../src/server/database/storage";
  * return its own rows.
  */
 const owners: Record<string, string> = {
-  reviews: "src/server/reviews/reviewStore.ts",
-  review_aliases: "src/server/reviews/reviewStore.ts",
-  local_reviews: "src/server/reviews/reviewStore.ts",
-  review_commits: "src/server/reviews/reviewStore.ts",
-  review_changes: "src/server/reviews/reviewStore.ts",
-  review_snapshots: "src/server/reviews/reviewSnapshotStore.ts",
-  working_copies: "src/server/workingCopies/workingCopyStore.ts",
-  git_working_trees: "src/server/workingCopies/workingTreeStore.ts",
-  review_threads: "src/server/discussions/threadStore.ts",
-  review_messages: "src/server/discussions/threadStore.ts",
-  thread_anchors: "src/server/discussions/anchorStore.ts",
-  thread_attachments: "src/server/discussions/anchorStore.ts",
-  thread_attachment_heads: "src/server/discussions/anchorStore.ts",
-  pending_reviews: "src/server/discussions/pendingReviewStore.ts",
-  pending_review_receipts: "src/server/discussions/pendingReviewStore.ts",
-  review_comment_reads: "src/server/discussions/commentReadStore.ts",
-  logical_hunks: "src/server/progress/hunkStore.ts",
-  logical_hunk_observations: "src/server/progress/hunkStore.ts",
-  review_active_time: "src/server/progress/activeTimeStore.ts",
-  prs: "src/server/pullRequests/pullRequestStore.ts",
-  pr_reviews: "src/server/pullRequests/pullRequestStore.ts",
-  repositories: "src/server/pullRequests/repositoryUserStore.ts",
-  repository_users: "src/server/pullRequests/repositoryUserStore.ts",
-  inbox_queues: "src/server/inbox/inboxStore.ts",
-  inbox_queue_prs: "src/server/inbox/inboxStore.ts",
-  inbox_tracked_prs: "src/server/inbox/inboxStore.ts",
-  inbox_preferences: "src/server/inbox/inboxStore.ts",
-  pr_user_state: "src/server/inbox/inboxStore.ts",
-  agent_sessions: "src/server/agentSessions/agentSessionStore.ts",
-  agent_runs: "src/server/agentSessions/agentRunStore.ts",
-  symbol_indexes: "src/server/symbols/symbolIndexStore.ts",
+  reviews: "src/server/stores/reviewStore.ts",
+  review_aliases: "src/server/stores/reviewStore.ts",
+  local_reviews: "src/server/stores/reviewStore.ts",
+  review_commits: "src/server/stores/reviewStore.ts",
+  review_changes: "src/server/stores/reviewStore.ts",
+  review_snapshots: "src/server/stores/reviewSnapshotStore.ts",
+  working_copies: "src/server/stores/workingCopyStore.ts",
+  git_working_trees: "src/server/stores/workingTreeStore.ts",
+  review_threads: "src/server/stores/threadStore.ts",
+  review_messages: "src/server/stores/threadStore.ts",
+  thread_anchors: "src/server/stores/anchorStore.ts",
+  thread_attachments: "src/server/stores/anchorStore.ts",
+  thread_attachment_heads: "src/server/stores/anchorStore.ts",
+  pending_reviews: "src/server/stores/pendingReviewStore.ts",
+  pending_review_receipts: "src/server/stores/pendingReviewStore.ts",
+  review_comment_reads: "src/server/stores/commentReadStore.ts",
+  logical_hunks: "src/server/stores/hunkStore.ts",
+  logical_hunk_observations: "src/server/stores/hunkStore.ts",
+  review_active_time: "src/server/stores/activeTimeStore.ts",
+  prs: "src/server/stores/pullRequestStore.ts",
+  pr_reviews: "src/server/stores/pullRequestStore.ts",
+  repositories: "src/server/stores/repositoryUserStore.ts",
+  repository_users: "src/server/stores/repositoryUserStore.ts",
+  inbox_queues: "src/server/stores/inboxStore.ts",
+  inbox_queue_prs: "src/server/stores/inboxStore.ts",
+  inbox_tracked_prs: "src/server/stores/inboxStore.ts",
+  inbox_preferences: "src/server/stores/inboxStore.ts",
+  pr_user_state: "src/server/stores/inboxStore.ts",
+  agent_sessions: "src/server/stores/agentSessionStore.ts",
+  agent_runs: "src/server/stores/agentRunStore.ts",
+  symbol_indexes: "src/server/stores/symbolIndexStore.ts",
   schema_migrations: "src/server/database/migrations.ts",
 };
 
@@ -120,7 +120,7 @@ interface ImportSite {
  * English words such as "from" and "update". Only known table names count, which skips CTE names,
  * subqueries and the tables that migrations drop. Files in `src/server/database/` are exempt.
  * I.e. `UPDATE prs SET ...` in `inbox/inbox.ts` gives `{ file: "src/server/inbox/inbox.ts",
- * table: "prs", kind: "write" }`, because `pullRequests/pullRequestStore.ts` owns `prs`.
+ * table: "prs", kind: "write" }`, because `stores/pullRequestStore.ts` owns `prs`.
  */
 function sqlSites(): SqlSite[] {
   const ownerFiles = new Set(Object.values(owners));
@@ -205,7 +205,7 @@ function importSites(): ImportSite[] {
 /**
  * What the GitHub client may not import: it reads and writes GitHub, and its callers save the results.
  *
- * I.e. `src/server/pullRequests/pullRequestStore` and `src/server/database/storage` match.
+ * I.e. `src/server/stores/pullRequestStore` and `src/server/database/storage` match.
  */
 const githubForbidden =
   /^src\/server\/(database\/storage|.+Store|pullRequests\/conversationImport|discussions\/threadSync)$/;

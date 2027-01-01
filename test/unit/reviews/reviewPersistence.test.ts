@@ -7,7 +7,7 @@ import {
   updateDiscussion,
 } from "../../../src/server/discussions/discussionThreads";
 import type { ReviewThread } from "../../../src/shared/discussions/discussion";
-import { storeLocalSnapshot, storePullRequest } from "../../../src/server/reviews/reviewStore";
+import { storeLocalSnapshot, storePullRequest } from "../../../src/server/stores/reviewStore";
 
 describe("reviewPersistence", () => {
   let storage: Storage;

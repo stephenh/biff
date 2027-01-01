@@ -2,9 +2,9 @@ import type { Storage } from "../database/storage";
 import type { ReviewId } from "../../shared/reviews/reviews";
 import type { PullEvent } from "../../shared/inbox/inbox";
 import { commentReadKey, isAutoReadAuthor } from "../../shared/discussions/commentActivity";
-import { queryReviewByAlias } from "../reviews/reviewStore";
+import { queryReviewByAlias } from "../stores/reviewStore";
 import { findOrCreateReview } from "../reviews/reviews";
-import { insertCommentReads, queryCommentReads } from "./commentReadStore";
+import { insertCommentReads, queryCommentReads } from "../stores/commentReadStore";
 
 /**
  * Mark messages read, and return the review's receipts after the write.

@@ -2,15 +2,15 @@ import { type } from "arktype";
 import type { GitHubComment } from "../../shared/discussions/githubComments";
 import type { PendingReview, ReviewSubmission } from "../../shared/discussions/pendingReview";
 import { saveReviewReceipt } from "../pullRequests/conversationImport";
-import { queryHasPullRequest } from "../pullRequests/pullRequestStore";
-import { insertUserStateIfMissing } from "../inbox/inboxStore";
+import { queryHasPullRequest } from "../stores/pullRequestStore";
+import { insertUserStateIfMissing } from "../stores/inboxStore";
 import { clearPublishedPendingReview, readPendingReview } from "./pendingReviews";
 import { reviewReconciliation, waitForReviewState } from "../reviews/reconciliationJobs";
 import { captureSinceReview, recordSinceReview } from "../progress/sinceReview";
 import { CommitSha, PendingCommentInput, SubmissionId } from "../trpc/schemas";
 import { procedure } from "../trpc/init";
 import { findOrCreateReviewId, findReviewId, PullRequestRef } from "../trpc/refs";
-import { queryReviewByAlias } from "../reviews/reviewStore";
+import { queryReviewByAlias } from "../stores/reviewStore";
 import { prAlias, reviewAlias } from "../../shared/reviewAlias";
 
 /** Up to 100 pending comments, each with its own ID, as GitHub's review API accepts them. */

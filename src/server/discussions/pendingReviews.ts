@@ -3,17 +3,17 @@ import type { Storage } from "../database/storage";
 import type { PendingComment, PendingReview } from "../../shared/discussions/pendingReview";
 import type { ReviewId } from "../../shared/reviews/reviews";
 import { threadLocation, type ReviewThread } from "../../shared/discussions/discussion";
-import { updateDiscussionVersion } from "../reviews/reviewStore";
+import { updateDiscussionVersion } from "../stores/reviewStore";
 import { DiscussionThreads, saveThreadChanges, notifyDiscussion } from "./discussionThreads";
-import { queryThreadReviewId } from "./threadStore";
-import { queryAttachmentHead } from "./anchorStore";
+import { queryThreadReviewId } from "../stores/threadStore";
+import { queryAttachmentHead } from "../stores/anchorStore";
 import {
   insertPublicationReceipt,
   updateSentSummaryCleared,
   queryPendingReview,
   upsertPendingReview,
   type PendingReviewRow,
-} from "./pendingReviewStore";
+} from "../stores/pendingReviewStore";
 
 /**
  * The review's pending review: its summary and its unsent pending comments, with the head and base

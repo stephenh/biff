@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
-import { queryInboxQueue, queryTrackedPrsByCheck } from "../../../src/server/inbox/inboxStore";
+import { queryInboxQueue, queryTrackedPrsByCheck } from "../../../src/server/stores/inboxStore";
 import { PullRequestSync } from "../../../src/server/pullRequests/pullRequestSync";
-import { queryPullRequestRow } from "../../../src/server/pullRequests/pullRequestStore";
+import { queryPullRequestRow } from "../../../src/server/stores/pullRequestStore";
 import { FakeGitHub, idleThreadSync } from "../../fakes/FakeGitHub";
 
 const minute = 60_000;
