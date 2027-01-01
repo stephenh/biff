@@ -1,7 +1,7 @@
 import { reviewIdFor } from "../../support/reviewIds";
-import { followUpHunk, followUps } from "../../../src/server/progress/followUps";
-import { parsePatchHunks, recordLatestHunks } from "../../../src/server/progress/logicalHunks";
-import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
+import { followUpHunk, followUps } from "../../../src/server/reviews/followUps";
+import { parsePatchHunks, recordLatestHunks } from "../../../src/server/reviews/logicalHunks";
+import { beginHunkGeneration } from "../../../src/server/reviews/hunkGenerations";
 import { describe, expect, test } from "bun:test";
 import {
   DiffHunksRenderer,

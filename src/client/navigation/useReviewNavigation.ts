@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import type { ReviewLine } from "../../shared/discussions/discussion";
+import type { ReviewLine } from "../../shared/reviews/reviewThreads";
 import { reviewFileRoute } from "./fileRoute";
 import type { ReviewNavigationTarget } from "./viewerNavigation";
 import { useStableCallback } from "../ui/reactHooks";

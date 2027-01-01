@@ -1,6 +1,6 @@
 import { useEffect } from "react";
-import type { Discussion } from "../../shared/discussions/discussion";
-import type { AgentSession } from "../../shared/agentSession";
+import type { Discussion } from "../../shared/reviews/reviewThreads";
+import type { AgentSession } from "../../shared/agentSessions/agentSessions";
 import type { ReviewRef } from "../../shared/reviews/reviews";
 import { trpc } from "./trpc";
 

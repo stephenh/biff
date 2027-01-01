@@ -5,7 +5,7 @@ import type { SymbolSource } from "../symbols/symbolIndexes";
 import { testOutline } from "../symbols/testOutline";
 import { procedure, type ApiContext } from "../trpc/init";
 import { DurableReviewRef, requestAlias, ReviewRef } from "../trpc/refs";
-import type { ReconciliationStatus } from "../../shared/progress/reconciliation";
+import type { ReconciliationStatus } from "../../shared/reviews/reconciliation";
 import type { SymbolIndex } from "../../shared/symbols";
 
 /**

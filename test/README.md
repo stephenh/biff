@@ -2,15 +2,13 @@
 
 Tests are grouped by what is real in them. Put a new test in the first directory that can prove the behavior.
 
-| Directory  | Runner                              | What is real                                                                                              | What is faked             |
-| ---------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------- |
-| `unit/`    | `bun test` (`bun run test:unit`)    | Server procedures and domain code, SQLite, jj and Git repositories, `src/client/` and `src/shared/` logic | GitHub (`FakeGitHub`)     |
-| `browser/` | Playwright (`bun run test:browser`) | The UI in Chromium, a Biff server, SQLite                                                                 | GitHub and working copies |
-| `e2e/`     | `bun test` (`bun run test:e2e`)     | The UI in Chromium, a Biff server, SQLite, jj repositories                                                | GitHub                    |
+- `unit/` (`bun run test:unit`) exercises server procedures, domain code, client and shared logic, SQLite, jj and Git repositories. `FakeGitHub` stands in for GitHub.
+- `browser/` (`bun run test:browser`) drives Chromium against a Biff server with SQLite. It fakes GitHub and working copies.
+- `e2e/` (`bun run test:e2e`) drives Chromium against a Biff server with SQLite and real jj repositories. It fakes GitHub.
 
 `bun test` runs `unit/` and `e2e/`. CI runs `browser/` in four Playwright shards.
 
-Inside `unit/` and `browser/`, a test lives in the folder of the feature whose behavior it asserts. The folders use the same names as `src/`, such as `unit/inbox/` or `browser/discussions/`. Shared code sits beside them:
+Inside `unit/` and `browser/`, follow the feature that owns the rule: `reviews/`, `prs/` (including `prs/inbox/`), `workingCopies/` or `agentSessions/`. Use the entity or workflow name when testing it directly. I.e. `unit/reviews/reviewThreads.test.ts` covers review threads, and `unit/prs/inbox/inbox.test.ts` covers the PR inbox. Shared code sits beside them:
 
 - `support/`: helpers for `bun test`, such as `testServices`, `MemoryStorage`, `apiClient` and the preload `setup.ts`
 - `fakes/`: `FakeGitHub` and `FakeWorkingCopyProvider`, stateful stand-ins for GitHub and for jj or Git working copies

@@ -1,0 +1,170 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { Storage } from "../../../../src/server/database/storage";
+import { updateStatus } from "../../../../src/server/stores/prStore";
+import { storeSummary } from "../../../../src/server/prs/prs";
+import { newChangesStatus, reviewWaitingStatus } from "../../../../src/server/prs/prUserState";
+import {
+  queryPersonal,
+  updateReviewableChanges,
+} from "../../../../src/server/stores/prUserStateStore";
+import { FakeGitHub } from "../../../fakes/FakeGitHub";
+import { openInbox } from "../../../support/openInbox";
+
+describe("inboxPersistence", () => {
+  let directory: string;
+  let storage: Storage;
+  const id = "example/repo/1";
+  const now = 1_800_000_000_000;
+  const summary = {
+    number: 1,
+    title: "A PR",
+    url: "https://github.com/example/repo/pull/1",
+    repository: { nameWithOwner: "Example/Repo" },
+    author: { login: "author" },
+    isDraft: true,
+    updatedAt: "2026-10-26T00:00:00Z",
+    createdAt: "2026-10-25T00:00:00Z",
+  };
+  const activity = { head: "abc", reviewDecision: "", checks: "Passing", events: [] };
+  // GitHub still has the PR, but its queue searches no longer find it.
+  const source = new FakeGitHub();
+  source.add(summary, activity, { discoverable: false });
+
+  beforeEach(async () => {
+    directory = await mkdtemp("/tmp/opencode/biff-inbox-persistence-");
+    storage = new Storage(`${directory}/inbox.sqlite`);
+    storeSummary(storage.db, summary);
+    updateStatus(storage.db, id, activity, "me", 0);
+    storage.db
+      .query("UPDATE prs SET conversation_pr_updated_at=?,refresh_error='offline' WHERE id=?")
+      .run(summary.updatedAt, id);
+  });
+  afterEach(async () => {
+    await storage.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  test("PR summaries and independently cached activity survive restarts", async () => {
+    // Given a PR with its summary, activity, and error cached independently
+    // When successive startups open the database
+    await reopen();
+    await reopen();
+
+    // Then all cached PR data survives
+    expect(storage.db.query("SELECT * FROM prs").all()).toEqual([
+      {
+        id,
+        number: 1,
+        title: summary.title,
+        url: summary.url,
+        repository: "Example/Repo",
+        author: "author",
+        is_draft: 1,
+        updated_at: summary.updatedAt,
+        created_at: summary.createdAt,
+        head_sha: "abc",
+        review_decision: "",
+        checks: "Passing",
+        conversation_pr_updated_at: summary.updatedAt,
+        overview_json: null,
+        overview_refreshed_at_ms: null,
+        status_refreshed_at_ms: 0,
+        conversation_refreshed_at_ms: null,
+        status_viewer: "me",
+        conversation_viewer: null,
+        refresh_attempted_at_ms: null,
+        refresh_error: "offline",
+        review_requested_at_ms: null,
+        state: null,
+        closed_at_ms: null,
+        merged_at_ms: null,
+      },
+    ]);
+  });
+
+  test("new-change attention and its previous-review context survive restart", async () => {
+    // Given durable attention after my requested-changes review
+    const inbox = openInbox(storage, "me", source, () => now);
+    inbox.recordReview(id, {
+      id: 123,
+      user: { login: "Me" },
+      body: "Please update this",
+      state: "CHANGES_REQUESTED",
+      commit_id: "abc",
+      html_url: summary.url,
+    });
+    updateReviewableChanges(storage.db, id);
+
+    // When a new server opens the same database before refreshing GitHub
+    await reopen();
+
+    // Then both attention and its context are immediately available
+    expect(newChangesStatus(storage.db, id)).toEqual({
+      viewerNewChanges: true,
+      newChangesVersion: 1,
+      previousReviewState: "CHANGES_REQUESTED",
+    });
+  });
+
+  test("the author handoff and its review timestamp survive a restart", async () => {
+    // Given a handoff recorded without needing a diff inventory
+    const inbox = openInbox(storage, "me", source, () => now);
+    inbox.recordReview(id, {
+      id: 123,
+      user: { login: "Me" },
+      body: "Please adjust this",
+      state: "COMMENTED",
+      commit_id: "abc",
+      submitted_at: "2026-11-06T10:00:00Z",
+      html_url: summary.url,
+    });
+    // When another server opens the database
+    await reopen();
+    // Then the handoff is available before any GitHub refresh
+    expect(reviewWaitingStatus(storage.db, id)).toEqual({
+      waitingOnAuthor: true,
+      waitingSince: "2026-11-06T10:00:00Z",
+    });
+  });
+
+  test("keeps the original archive time when the browser saves the archive again", () => {
+    // Given a PR that Biff archived a second ago
+    const inbox = openInbox(storage, "me", source, () => now);
+    const removedAt = now - 1000;
+    inbox.act(id, { action: "archive" }, removedAt);
+    // When the browser saves the archive again
+    inbox.act(id, {
+      action: "set",
+      personal: { archived: true, restoredUntil: 0, snoozeUntil: 0 },
+    });
+    // Then Biff keeps the original archive time
+    expect(queryPersonal(storage.db, id).archivedAt).toBe(removedAt);
+  });
+
+  test("saving personal actions does not overwrite an author handoff", () => {
+    // Given a handoff recorded since another tab loaded personal state
+    const inbox = openInbox(storage, "me", source, () => now);
+    inbox.recordReview(id, {
+      id: 123,
+      user: { login: "me" },
+      body: "Please adjust this",
+      state: "COMMENTED",
+      commit_id: "abc",
+      html_url: summary.url,
+    });
+    // When that tab saves its archive and snooze choices
+    inbox.act(id, {
+      action: "set",
+      personal: { archived: false, restoredUntil: 0, snoozeUntil: now + 1000 },
+    });
+    // Then user actions cannot overwrite the independently observed review lifecycle
+    expect(reviewWaitingStatus(storage.db, id).waitingOnAuthor).toEqual(true);
+  });
+
+  /** Reopen the physical database rather than reusing cached service state. */
+  async function reopen() {
+    await storage.close();
+    storage = new Storage(`${directory}/inbox.sqlite`);
+  }
+});

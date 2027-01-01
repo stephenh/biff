@@ -2,18 +2,18 @@
 @import "@fontsource-variable/geist-mono";
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource/ibm-plex-mono/500.css";
-@import "../discussions/threadMarkers.css";
+@import "../reviews/threadMarkers.css";
 
 /* Keep the imports in cascade order. Shared rules and media queries also override earlier feature styles. */
 @import "./base.css";
 @import "../viewer/fileBar.css";
-@import "../discussions/fileComments.css";
+@import "../reviews/fileComments.css";
 @import "./labels.css";
 @import "../viewer/diff.css";
 @import "./shell.css";
-@import "../inbox/inbox.css";
+@import "../prs/inbox/inbox.css";
 @import "./pageStates.css";
-@import "../discussions/discussions.css";
+@import "../reviews/discussions.css";
 @import "./responsive.css";
 @import "../search/search.css";
 

@@ -1,32 +1,20 @@
-import { refreshConversation } from "../pullRequests/conversationImport";
-import type { HunkHistory, SeenHunks } from "../../shared/progress/hunkHistory";
+import type { HunkHistory, SeenHunks } from "../../shared/reviews/logicalHunkObservations";
 import { type } from "arktype";
 import { TRPCError } from "@trpc/server";
 import type {
   FollowUp,
   FollowUpTarget as FollowUpTargetValue,
-} from "../../shared/progress/followUps";
-import { activeTimeSummary, recordActiveTime } from "../progress/activeTime";
-import { readDiscussion } from "../discussions/discussionThreads";
-import { followUpHunk, followUps, followUpThread } from "../progress/followUps";
-import { hunkApprovals, updateHunkApprovals } from "../progress/logicalHunks";
-import { queryPrFileReviewed, querySeenHunks } from "../stores/logicalHunkStore";
-import { queryComparisonHunks, queryHunkHistory } from "../stores/logicalHunkObservationStore";
-import { approvedPredecessors } from "../progress/approvedPredecessors";
-import { seeHunk } from "../progress/hunkHistory";
-import {
-  reviewReconciliation,
-  waitForReviewComparison,
-  waitForReviewState,
-} from "./reconciliationJobs";
-import { markCommentsRead } from "../discussions/commentReads";
+} from "../../shared/reviews/followUps";
+import { activeTimeSummary, recordActiveTime } from "./reviewActiveTime";
+import { followUps } from "./followUps";
+import { hunkApprovals } from "./logicalHunks";
+import { reviewSource, saveApprovals, setFollowUp } from "./reviewProgress";
+import { filePredecessors, historicalHunks, seeHunk, seenHunks } from "./logicalHunkObservations";
+import { waitForReviewComparison, waitForReviewState } from "./reconciliationJobs";
+import { markCommentsRead } from "./reviewCommentReads";
 import { findOrCreateReview } from "./reviews";
-import type {
-  ReviewId,
-  ReviewIdentity,
-  ReviewRef as ReviewRefValue,
-} from "../../shared/reviews/reviews";
-import { reviewDiscussionRouter } from "../discussions/reviewDiscussionRouter";
+import type { ReviewIdentity } from "../../shared/reviews/reviews";
+import { reviewDiscussionRouter } from "./reviewThreadRouter";
 import { reviewFileRouter } from "./reviewFileRouter";
 import { procedure, router } from "../trpc/init";
 import {
@@ -45,10 +33,8 @@ import {
   TextHunkIdentity,
   ReadKeys,
 } from "../trpc/schemas";
-import type { ApiContext } from "../trpc/init";
-import { summarizeActiveTime, type ActiveTimeSummary } from "../../shared/progress/activeTime";
-import type { ReviewedHunk } from "../../shared/progress/hunkProgress";
-import { reviewAlias } from "../../shared/reviews/reviewAliases";
+import { summarizeActiveTime, type ActiveTimeSummary } from "../../shared/reviews/reviewActiveTime";
+import type { ReviewedHunk } from "../../shared/reviews/logicalHunks";
 
 /** One file's approval changes; a whole-file action sends each of its units. */
 const ApprovalChange = type({ identity: HunkIdentity, reviewed: "boolean" });
@@ -122,12 +108,7 @@ export const reviewRouter = router({
       return reviewId ? hunkApprovals(options.ctx.services.storage, reviewId) : [];
     }),
 
-  /**
-   * Approve or unreview units in one file atomically, then return every approval.
-   *
-   * For a PR, the file's completion then goes to GitHub's Viewed checkbox. A GitHub failure fails the
-   * request after the approvals are saved, so Activity shows it, and Retry sends the batch and the push again.
-   */
+  /** Approve or unreview units in one file atomically, then return every approval. */
   saveApprovals: procedure
     .input(
       type({
@@ -144,20 +125,7 @@ export const reviewRouter = router({
           message: "Progress batch must belong to one file",
         });
       const reviewId = await findOrCreateReviewId(options.ctx, options.input.review);
-      const approvals = await updateHunkApprovals(
-        options.ctx.services.storage,
-        reviewId,
-        changes,
-        options.input.head,
-      );
-      await pushFileViewed(
-        options.ctx,
-        options.input.review,
-        reviewId,
-        changes,
-        options.input.head,
-      );
-      return approvals;
+      return saveApprovals(options.ctx.services, reviewId, options.input);
     }),
 
   /** Personal follow-up flags on hunks and threads, after shared reconciliation has settled. */
@@ -175,41 +143,14 @@ export const reviewRouter = router({
   setFollowUp: procedure
     .input(type({ review: ReviewRef, enabled: "boolean", target: FollowUpTarget }))
     .mutation(async (options): Promise<FollowUp[]> => {
-      const storage = options.ctx.services.storage;
       const alias = await requestAlias(options.ctx, options.input.review);
       const reviewId = await findOrCreateAliasReviewId(options.ctx, alias);
-      const source = reviewSource(options.input.review);
-      const target = options.input.target;
-      if (target.type === "hunk") {
-        const flagged = await followUpHunk(
-          storage,
-          reviewId,
-          source,
-          target.identity,
-          target.head,
-          options.input.enabled,
-        );
-        // Flagging approves the hunk, which can complete its file.
-        if (options.input.enabled)
-          await pushFileViewed(
-            options.ctx,
-            options.input.review,
-            reviewId,
-            [{ identity: target.identity, reviewed: true }],
-            target.head,
-          );
-        return flagged;
-      }
-      const existing = followUps(storage, reviewId, source).find(
-        (item) => item.type === "thread" && item.id === target.id,
-      );
-      if (!options.input.enabled && existing?.type === "thread")
-        return followUpThread(storage, reviewId, source, existing, false);
-      const thread = await threadFollowUp(options.ctx, options.input.review, alias, target.id);
-      return followUpThread(storage, reviewId, source, thread, options.input.enabled);
+      const flags = await setFollowUp(options.ctx.services, reviewId, alias, options.input);
+      if (!flags) throw new TRPCError({ code: "NOT_FOUND", message: "Thread not found" });
+      return flags;
     }),
 
-  /** Hunks the reader has encountered in this comparison, after shared reconciliation has settled. */
+  /** All seen hunks and their presence in this comparison, after shared reconciliation has settled. */
   seenHunks: procedure
     .input(type({ review: ReviewRef }).and(Comparison))
     .query(async (options): Promise<SeenHunks> => {
@@ -218,9 +159,7 @@ export const reviewRouter = router({
       const alias = await requestAlias(options.ctx, options.input.review);
       await waitForReviewState(storage, alias);
       const reviewId = await findAliasReviewId(options.ctx, alias);
-      return reviewId
-        ? querySeenHunks(storage.db, reviewId, comparison)
-        : { ...comparison, hunks: [] };
+      return seenHunks(storage, reviewId, comparison);
     }),
 
   /** Record that the reader encountered a hunk, once its comparison is classified. */
@@ -251,20 +190,11 @@ export const reviewRouter = router({
     )
     .query(async (options) => {
       const input = options.input;
-      const alias = await requestAlias(options.ctx, input.review);
-      const reviewId = await findAliasReviewId(options.ctx, alias);
-      if (!reviewId) return [];
-      const rows = queryComparisonHunks(
-        options.ctx.services.storage.db,
-        reviewId,
-        input.path,
-        input,
-        input.includeSeen,
-      );
-      return approvedPredecessors(rows);
+      const reviewId = await findReviewId(options.ctx, input.review);
+      return filePredecessors(options.ctx.services.storage, reviewId, input);
     }),
 
-  /** Earlier versions of one file's hunks, optionally relative to the displayed comparison. */
+  /** History for seen hunks missing from the displayed comparison or, by default, the latest PR diff. */
   historicalHunks: procedure
     .input(type({ review: ReviewRef, path: "0 < string <= 65000", "comparison?": Comparison }))
     .query(async (options): Promise<HunkHistory> => {
@@ -272,94 +202,6 @@ export const reviewRouter = router({
       const alias = await requestAlias(options.ctx, options.input.review);
       await waitForReviewState(storage, alias);
       const reviewId = await findAliasReviewId(options.ctx, alias);
-      if (!reviewId) return { observations: [], missing: 0 };
-      return queryHunkHistory(storage.db, reviewId, options.input.path, options.input.comparison);
+      return historicalHunks(storage, reviewId, options.input.path, options.input.comparison);
     }),
 });
-
-/**
- * Describe a thread for its follow-up from server-side state, never from the browser.
- *
- * Clients cannot invent thread identities: Biff threads must exist in the discussion,
- * and GitHub threads must exist in the PR's conversation.
- */
-async function threadFollowUp(
-  ctx: ApiContext,
-  ref: ReviewRefValue,
-  alias: string,
-  id: string,
-): Promise<Extract<FollowUp, { type: "thread" }>> {
-  const storage = ctx.services.storage;
-  if (id.startsWith("local:")) {
-    const discussion = await readDiscussion(storage, alias);
-    const thread = discussion.threads.find((entry) => `local:${entry.id}` === id);
-    if (!thread) throw new TRPCError({ code: "NOT_FOUND", message: "Thread not found" });
-    return {
-      type: "thread",
-      id,
-      location: thread.anchor,
-      label: thread.messages[0]?.body.slice(0, 120) || "Local thread",
-    };
-  }
-  if (!("repo" in ref))
-    throw new TRPCError({ code: "BAD_REQUEST", message: "Open this thread in its PR" });
-  const services = ctx.services;
-  const conversation = await refreshConversation(
-    storage,
-    services.github,
-    services.threadSync,
-    ref.repo,
-    ref.number,
-  );
-  const thread = conversation.inline.find(
-    (entry) => !entry.in_reply_to_id && `github:${entry.id}` === id,
-  );
-  if (!thread?.path) throw new TRPCError({ code: "NOT_FOUND", message: "Thread not found" });
-  return {
-    type: "thread",
-    id,
-    label: thread.body.slice(0, 120),
-    location: {
-      path: thread.path,
-      line: thread.line ?? thread.original_line ?? 1,
-      side: thread.side ?? "RIGHT",
-    },
-  };
-}
-
-/**
- * Set GitHub's Viewed checkbox for a PR file whose saved approvals just changed.
- *
- * Only a batch that moves the file toward its new state pushes: approvals that complete the file mark
- * it, and unreviews that leave it incomplete unmark it. I.e. approving one of three unapproved hunks
- * pushes nothing, and approving the last one marks the file. Resending a batch pushes the same answer
- * again, which is what Retry relies on. Local reviews have no GitHub Viewed state.
- */
-async function pushFileViewed(
-  ctx: ApiContext,
-  ref: ReviewRefValue,
-  reviewId: ReviewId,
-  changes: { identity: { path: string }; reviewed: boolean }[],
-  head: string,
-): Promise<void> {
-  if (!("repo" in ref) || !changes.length) return;
-  const path = changes[0].identity.path;
-  const storage = ctx.services.storage;
-
-  // Only the recorded comparison says which hunks count, so wait for the PR's job to record it.
-  // Skip when that job failed or recorded another head: the failure shows its own Retry in Activity,
-  // and a tab showing an older push has nothing to say about GitHub's diff. After a restart there
-  // is no job, and the viewer asks the reader to reopen the review.
-  const alias = reviewAlias(ref);
-  await waitForReviewComparison(storage, alias).catch(() => {});
-  const job = reviewReconciliation(storage, alias);
-  if (job?.state !== "ready" || job.head !== head) return;
-  const reviewed = queryPrFileReviewed(storage.db, reviewId, path, head);
-  if (!changes.some((change) => change.reviewed === reviewed)) return;
-  await ctx.services.github.setFileViewed(ref.repo, ref.number, path, reviewed, head);
-}
-
-/** Which side's presence a review's follow-ups use: a local review's working copy, or the PR's head. */
-function reviewSource(ref: ReviewRefValue): "local" | "pr" {
-  return "repo" in ref ? "pr" : "local";
-}
