@@ -15,8 +15,8 @@ import {
   LocalDiscussionPanel,
   BiffThreadComposer,
   useLocalDiscussion,
-} from "../discussions/LocalDiscussion";
-import { ActiveTime } from "../progress/ActiveTime";
+} from "../reviews/LocalDiscussion";
+import { ActiveTime } from "../reviews/ActiveTime";
 import { ReviewPage } from "../app/ReviewPage";
 
 /** Local review URLs carry the working copy and revision, including mutable @ and @-. */

@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { InboxTab } from "../../shared/inbox/inbox";
+import type { InboxTab } from "../../shared/prs/inbox/inbox";
 
 /** The repository filter a tab remembers, or undefined before one is chosen. */
 export function queryInboxRepository(db: Database, tab: InboxTab): string | undefined {

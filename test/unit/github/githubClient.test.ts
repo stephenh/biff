@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:
 import { GhClient } from "../../../src/server/github/githubClient";
 import { withHeadObservations } from "../../../src/server/github/pullRequestHeads";
 import type { CommandOptions } from "../../../src/server/daemon/commands";
-import { conversationActivity } from "../../../src/shared/discussions/commentActivity";
+import { conversationActivity } from "../../../src/shared/reviews/commentActivity";
 
 const head = "a".repeat(40);
 const base = "b".repeat(40);

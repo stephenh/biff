@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { parsePatch } from "../../../src/client/viewer/patches";
 import { captureHunkTexts } from "../../../src/shared/diffs/hunkText";
-import { hunkApprovals, needsPrComparison } from "../../../src/server/progress/logicalHunks";
+import { hunkApprovals, needsPrComparison } from "../../../src/server/reviews/logicalHunks";
 import { upsertLogicalHunk } from "../../../src/server/stores/logicalHunkStore";
 import { insertReviewIfMissing, newReviewId } from "../../../src/server/reviews/reviews";
 import type { ReviewId } from "../../../src/shared/reviews/reviews";
