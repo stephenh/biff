@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { MentionUser } from "../../shared/pullRequests/pullRequests";
+import type { MentionUser } from "../../shared/prs/prs";
 
 /** A repository's saved mention list, and when it was fetched. */
 export interface RepositoryUsersSnapshot {

@@ -1,6 +1,6 @@
 import type { Storage } from "../database/storage";
 import type { ReviewId } from "../../shared/reviews/reviews";
-import type { PullEvent } from "../../shared/inbox/inbox";
+import type { PullEvent } from "../../shared/prs/inbox/inbox";
 import { commentReadKey, isAutoReadAuthor } from "../../shared/reviews/commentActivity";
 import { queryReviewByAlias } from "../stores/reviewStore";
 import { findOrCreateReview } from "./reviews";

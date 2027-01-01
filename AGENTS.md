@@ -11,7 +11,7 @@
 # Files and modules
 
 - Code lives in `src/client` (the React app), `src/server` (the daemon), `src/shared` (pure types and logic), `src/cli` and `src/integrations`. `src/shared` must not import from `src/client` or `src/server`, and the client imports only types from the server. `test/unit/architecture.test.ts` checks both.
-- Group files by feature. A feature uses the same folder name on every side where it exists, such as `inbox`, `pullRequests`, `reviews` or `workingCopies`. A feature's tRPC procedures sit in its folder, and `src/server/trpc/router.ts` composes them.
+- Group files by feature. A feature uses the same folder name on every side where it exists, such as `prs/inbox`, `prs`, `reviews` or `workingCopies`. A feature's tRPC procedures sit in its folder, and `src/server/trpc/router.ts` composes them.
 - Name a file after the concept it holds, not after one function in it.
 - Put a small helper next to its only caller, or in the module that owns its concept. Don't create a file for one small function, hook, or constant.
 - A new file is right for a real concept: a component with its own state or markup, a cohesive hook, or a domain module with several related functions.
@@ -38,7 +38,7 @@
 # Tests
 
 - `test/unit/` (`bun test`) covers procedures and domain code over real SQLite and repositories; `test/browser/` (Playwright) covers the UI against a real Biff server with fake GitHub and working copies; `test/e2e/` (`bun test`) covers the UI against a real server. See [test/README.md](test/README.md) for which to use.
-- Put a test in the feature folder for the behavior it asserts, such as `test/unit/inbox/` or `test/browser/reviews/`. Helpers go in `test/support/`, GitHub stand-ins in `test/fakes/`, and shared diffs in `test/fixtures/`.
+- Put a test in the feature folder for the behavior it asserts, such as `test/unit/prs/inbox/` or `test/browser/reviews/`. Helpers go in `test/support/`, GitHub stand-ins in `test/fakes/`, and shared diffs in `test/fixtures/`.
 - In a browser spec, each test arranges exactly the data it needs in its own `// Given`, through the real API and the test router's create/read/update/delete procedures. No scenario or seed procedures, and no shared fixtures that encode several use cases.
 
 # Formatting and lint

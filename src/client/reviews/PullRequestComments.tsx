@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { usePullRequestThreads } from "./usePullRequestThreads";
-import type { PullRequest } from "../../shared/pullRequests/pullRequests";
+import type { PullRequest } from "../../shared/prs/prs";
 import type { PullRequestRef } from "../../shared/reviews/reviews";
 import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import type { CodeLocation } from "../navigation/navigation";

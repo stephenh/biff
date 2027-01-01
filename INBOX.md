@@ -294,13 +294,13 @@ explicitly cleared or its underlying hunk/thread genuinely disappears.
 
 ## Implementation references
 
-- [Types and filters](src/shared/inbox/inbox.ts)
-- [State, refresh, and archival](src/server/inbox/inbox.ts)
+- [Types and filters](src/shared/prs/inbox/inbox.ts)
+- [State, refresh, and archival](src/server/prs/inbox/inbox.ts)
 - [GitHub discovery and current review requests](src/server/github/githubClient.ts)
 - [Relevant discussion messages](src/shared/reviews/commentActivity.ts)
-- [Inbox actions and author hierarchy](src/client/inbox/PullRequests.tsx)
-- [Rows, counts, and author tabs](src/client/inbox/visibleInboxRows.ts)
+- [Inbox actions and author hierarchy](src/client/prs/inbox/PullRequests.tsx)
+- [Rows, counts, and author tabs](src/client/prs/inbox/visibleInboxRows.ts)
 - [Shared thread receipts](src/client/reviews/useReviewCommentReads.ts)
 - [Follow-up persistence](src/server/reviews/followUps.ts)
-- [New-change attention and acknowledgment](src/server/inbox/newChanges.ts)
+- [New-change attention and acknowledgment](src/server/prs/prUserState.ts)
 - [Classified PR comparison](src/server/reviews/reconciliation.ts)

@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { GitHubComment } from "../../shared/reviews/githubComments";
 import type { PendingComment } from "../../shared/reviews/pendingReviews";
-import type { PullRequest } from "../../shared/pullRequests/pullRequests";
+import type { PullRequest } from "../../shared/prs/prs";
 import type { ReviewLine } from "../../shared/reviews/reviewThreads";
 import type { PullRequestRef } from "../../shared/reviews/reviews";
 import { buildDiscussionThreads, buildThreads } from "./githubCommentThreads";

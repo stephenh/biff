@@ -23,7 +23,7 @@ import type {
   PullEvent,
   PullRequestRead,
   TrackedPullRequest,
-} from "../../src/shared/inbox/inbox";
+} from "../../src/shared/prs/inbox/inbox";
 import { parsePrAlias, prAlias } from "../../src/shared/reviews/reviewAliases";
 import type {
   Commit,
@@ -33,7 +33,7 @@ import type {
   PullRequestDiff,
   PullRequestStatus,
   PullRequestSummary,
-} from "../../src/shared/pullRequests/pullRequests";
+} from "../../src/shared/prs/prs";
 import type { Conversation, GitHubComment } from "../../src/shared/reviews/githubComments";
 import type { ReviewSubmission } from "../../src/shared/reviews/pendingReviews";
 

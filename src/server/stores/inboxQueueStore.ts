@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { InboxTab } from "../../shared/inbox/inbox";
+import type { InboxTab } from "../../shared/prs/inbox/inbox";
 
 /** Refresh history for one inbox tab. */
 export interface InboxQueueRow {

@@ -1,7 +1,7 @@
 import { type } from "arktype";
 import type { GitHubComment } from "../../shared/reviews/githubComments";
 import type { PendingReview, ReviewSubmission } from "../../shared/reviews/pendingReviews";
-import { submitPrReview } from "../pullRequests/prReviewSubmission";
+import { submitPrReview } from "../prs/prReviewSubmission";
 import { CommitSha, PendingCommentInput, SubmissionId } from "../trpc/schemas";
 import { procedure } from "../trpc/init";
 import { findOrCreateReviewId, findReviewId, PullRequestRef } from "../trpc/refs";

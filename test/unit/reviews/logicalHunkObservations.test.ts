@@ -1,8 +1,8 @@
 import { reviewIdFor } from "../../support/reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
-import { storeSummary } from "../../../src/server/pullRequests/prs";
-import { saveReviewReceipt } from "../../../src/server/pullRequests/prReviews";
+import { storeSummary } from "../../../src/server/prs/prs";
+import { saveReviewReceipt } from "../../../src/server/prs/prReviews";
 import { beginHunkGeneration } from "../../../src/server/reviews/hunkGenerations";
 import { mergeHunks } from "../../../src/server/reviews/reviewMerge";
 import { recordPrHunks } from "../../../src/server/reviews/reconciliation";
@@ -13,7 +13,7 @@ import { queryHunkHistory } from "../../../src/server/stores/logicalHunkObservat
 import { captureSinceReview, recordSinceReview } from "../../../src/server/reviews/sinceReview";
 import { insertUserStateIfMissing } from "../../../src/server/stores/prUserStateStore";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
-import type { PullRequestDiff } from "../../../src/shared/pullRequests/pullRequests";
+import type { PullRequestDiff } from "../../../src/shared/prs/prs";
 import { parsePatchFiles } from "@pierre/diffs";
 import { captureHunkTexts, renderHunkTexts } from "../../../src/shared/diffs/hunkText";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";

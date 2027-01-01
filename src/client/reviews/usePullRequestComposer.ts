@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { PullRequest } from "../../shared/pullRequests/pullRequests";
+import type { PullRequest } from "../../shared/prs/prs";
 import type { PendingComment } from "../../shared/reviews/pendingReviews";
 import type { PullRequestRef } from "../../shared/reviews/reviews";
 import type { CommentSelection, LineThread } from "./lineComments";

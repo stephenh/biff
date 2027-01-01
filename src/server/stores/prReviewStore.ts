@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { PullEvent } from "../../shared/inbox/inbox";
+import type { PullEvent } from "../../shared/prs/inbox/inbox";
 import type { GitHubComment } from "../../shared/reviews/githubComments";
 
 /** A review GitHub has for the PR, as Biff saved it. */

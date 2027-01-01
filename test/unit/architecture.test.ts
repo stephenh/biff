@@ -117,7 +117,7 @@ interface ImportSite {
  * SQL keywords are uppercase throughout `src/server`, so matching them case-sensitively skips
  * English words such as "from" and "update". Only known table names count, which skips CTE names,
  * subqueries and the tables that migrations drop. Files in `src/server/database/` are exempt.
- * I.e. `UPDATE prs SET ...` in `inbox/inbox.ts` gives `{ file: "src/server/inbox/inbox.ts",
+ * I.e. `UPDATE prs SET ...` in `prs/inbox/inbox.ts` gives `{ file: "src/server/prs/inbox/inbox.ts",
  * table: "prs", kind: "write" }`, because `stores/prStore.ts` owns `prs`.
  */
 function sqlSites(): SqlSite[] {

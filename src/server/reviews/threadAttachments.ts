@@ -20,10 +20,10 @@ import type {
   PendingReview,
   ReviewSubmission,
 } from "../../shared/reviews/pendingReviews";
-import type { PullRequest, PullRequestDiff } from "../../shared/pullRequests/pullRequests";
+import type { PullRequest, PullRequestDiff } from "../../shared/prs/prs";
 import type { ReviewLine, ReviewThread } from "../../shared/reviews/reviewThreads";
 import type { GitHubClient } from "../github/githubClient";
-import type { FileSources } from "../pullRequests/fileSources";
+import type { FileSources } from "../prs/fileSources";
 import type { Storage } from "../database/storage";
 import { classifyPrHunks, needsPrHunks } from "./reconciliation";
 import { reviewReconciliation, waitForReviewState } from "./reconciliationJobs";
