@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { Conversation, GitHubComment } from "../../shared/discussions/githubComments";
 import type { PendingComment } from "../../shared/discussions/pendingReview";
-import { updateReviewPr, insertReviewIfMissing, queryReviewByAlias } from "../stores/reviewStore";
+import { updateReviewPr, queryReviewByAlias } from "../stores/reviewStore";
 import {
   matchesSubmittedText,
   publicationMarkerIds,
@@ -16,7 +16,7 @@ import type { ThreadSync } from "../discussions/threadSync";
 import { notifyDiscussion } from "../discussions/discussionThreads";
 import { clearPublishedComments } from "../discussions/pendingReviews";
 import { invalidateSinceReview } from "../progress/sinceReview";
-import { findOrCreateReview, newReviewId } from "../reviews/reviews";
+import { findOrCreateReview, insertReviewIfMissing, newReviewId } from "../reviews/reviews";
 import { prAlias } from "../../shared/reviewAlias";
 import {
   updateInlineMessageClaimed,

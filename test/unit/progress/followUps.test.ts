@@ -12,11 +12,8 @@ import {
   recordLatestHunks,
 } from "../../../src/server/progress/logicalHunks";
 import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
-import {
-  findOrCreateReview,
-  findOrCreateLocalReview,
-  recordPullRequest,
-} from "../../../src/server/reviews/reviews";
+import { findOrCreateLocalReview } from "../../../src/server/reviews/localReviews";
+import { findOrCreateReview, recordPullRequest } from "../../../src/server/reviews/reviews";
 import { updateDiscussion } from "../../../src/server/discussions/discussionThreads";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";

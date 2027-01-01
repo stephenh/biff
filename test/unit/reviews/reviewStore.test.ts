@@ -3,11 +3,8 @@ import {
   markCommentsRead,
   commentReadsByAlias,
 } from "../../../src/server/discussions/commentReads";
-import {
-  closeReview,
-  findOrCreateLocalReview,
-  recordPullRequest,
-} from "../../../src/server/reviews/reviews";
+import { findOrCreateLocalReview } from "../../../src/server/reviews/localReviews";
+import { closeReview, recordPullRequest } from "../../../src/server/reviews/reviews";
 import type { LocalSnapshot } from "../../../src/shared/workingCopies/workingCopies";
 import type { ReviewId } from "../../../src/shared/reviews/reviews";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";

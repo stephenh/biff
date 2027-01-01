@@ -20,7 +20,7 @@ import {
   deleteWorkingTreesBefore,
   queryWorkingTreeJson,
   upsertWorkingTree,
-} from "../stores/workingTreeStore";
+} from "../stores/gitWorkingTreeStore";
 
 /**
  * How long a Git working tree's file stamps stay readable after its last load.

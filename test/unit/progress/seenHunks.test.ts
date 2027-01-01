@@ -4,7 +4,6 @@ import { parsePatchFiles } from "@pierre/diffs";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { captureHunkTexts } from "../../../src/shared/diffs/hunkText";
 import { Storage } from "../../../src/server/database/storage";
-import { insertReviewIfMissing } from "../../../src/server/stores/reviewStore";
 import { hunkApprovals, recordLatestHunks } from "../../../src/server/progress/logicalHunks";
 import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
 import { mergeHunks } from "../../../src/server/reviews/reviewMerge";
@@ -18,7 +17,7 @@ import {
 import type { Comparison } from "../../../src/shared/progress/hunkHistory";
 import { createCaller } from "../../../src/server/trpc/router";
 import { testServices } from "../../support/testServices";
-import { newReviewId } from "../../../src/server/reviews/reviews";
+import { insertReviewIfMissing, newReviewId } from "../../../src/server/reviews/reviews";
 
 describe("seenHunks", () => {
   let storage: Storage;

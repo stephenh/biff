@@ -11,7 +11,6 @@ import { isDeepStrictEqual } from "node:util";
 import {
   updateDiscussionVersion,
   queryDiscussionVersion,
-  insertReviewIfMissing,
   queryReviewByAlias,
   type StoredReview,
 } from "../stores/reviewStore";
@@ -40,7 +39,7 @@ import {
 } from "../stores/reviewMessageStore";
 import { insertAnchor, updateAnchorHunk, queryLatestAnchor } from "../stores/threadAnchorStore";
 import { queryAttachment, storeAttachment } from "../stores/threadAttachmentStore";
-import { newReviewId } from "../reviews/reviews";
+import { insertReviewIfMissing, newReviewId } from "../reviews/reviews";
 import { queryLatestRun, upsertAgentRun } from "../stores/agentRunStore";
 import { queryHasOpenSession } from "../stores/agentSessionStore";
 import { openCodePrefix, sessionCutoff } from "../../shared/agentSession";

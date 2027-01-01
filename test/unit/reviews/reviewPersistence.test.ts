@@ -1,13 +1,19 @@
 import type { ReviewIdentity, ReviewId } from "../../../src/shared/reviews/reviews";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
-import { recordPullRequest, findOrCreateReview } from "../../../src/server/reviews/reviews";
+import {
+  commitReview,
+  storePullRequest,
+  recordPullRequest,
+  findOrCreateReview,
+} from "../../../src/server/reviews/reviews";
 import {
   readDiscussion,
   updateDiscussion,
 } from "../../../src/server/discussions/discussionThreads";
 import type { ReviewThread } from "../../../src/shared/discussions/discussion";
-import { storeLocalSnapshot, storePullRequest } from "../../../src/server/stores/reviewStore";
+import { storeLocalSnapshot } from "../../../src/server/reviews/localReviews";
+import { queryReviewMetadata } from "../../../src/server/stores/reviewStore";
 
 describe("reviewPersistence", () => {
   let storage: Storage;
@@ -16,6 +22,21 @@ describe("reviewPersistence", () => {
   });
   afterEach(async () => {
     await storage.close();
+  });
+
+  test("refreshing a session with the old PR review ID records its commit on the linked review", async () => {
+    // Given an agent session on the PR before Biff links it to the bookmark
+    seedLink();
+    const remote = await findOrCreateReview(storage, "example/repo/1");
+    await commitReview(storage, "workingCopy", "shared", remote.id);
+    // And Biff merges the PR review into the local review
+    const linked = await recordPullRequest(storage, "example/repo/1", ["shared"], false, "shared");
+    // When the session refreshes with the old ID
+    const refreshed = await commitReview(storage, "workingCopy", "next", remote.id);
+    // Then the session uses the local review and its history includes the new commit
+    expect(linked.id).not.toEqual(remote.id);
+    expect(refreshed).toEqual(linked.id);
+    expect(queryReviewMetadata(storage.db, linked.id).commits).toEqual(["shared", "next"]);
   });
 
   test("editing one thread does not rewrite an unchanged sibling", async () => {
@@ -125,8 +146,8 @@ describe("reviewPersistence", () => {
    * Save a local review "local" whose bookmark tip is "shared", and a PR review "remote" whose head
    * is "shared", without linking them.
    *
-   * The store functions skip the `linkReviews` call that `findOrCreateLocalReview` and
-   * `recordPullRequest` make, so the test's own `recordPullRequest` does the linking.
+   * Use `storeLocalSnapshot` and `storePullRequest` so only the test's call to `recordPullRequest`
+   * links the reviews.
    */
   function seedLink(): void {
     const revision = {

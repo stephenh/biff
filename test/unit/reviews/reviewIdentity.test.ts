@@ -1,10 +1,7 @@
 import { reviewIdFor } from "../../support/reviewIds";
 import { commitAt, FakeGitHub } from "../../fakes/FakeGitHub";
-import {
-  recordPullRequest,
-  findOrCreateLocalReview,
-  findOrCreateReview,
-} from "../../../src/server/reviews/reviews";
+import { findOrCreateLocalReview } from "../../../src/server/reviews/localReviews";
+import { recordPullRequest, findOrCreateReview } from "../../../src/server/reviews/reviews";
 import { commentReadsByAlias } from "../../../src/server/discussions/commentReads";
 import { queryReviewMetadata } from "../../../src/server/stores/reviewStore";
 import { hunkApprovals } from "../../../src/server/progress/logicalHunks";

@@ -12,13 +12,13 @@ import { Storage } from "../../src/server/database/storage";
  */
 const owners: Record<string, string> = {
   reviews: "src/server/stores/reviewStore.ts",
-  review_aliases: "src/server/stores/reviewStore.ts",
-  local_reviews: "src/server/stores/reviewStore.ts",
-  review_commits: "src/server/stores/reviewStore.ts",
-  review_changes: "src/server/stores/reviewStore.ts",
+  review_aliases: "src/server/stores/reviewAliasStore.ts",
+  local_reviews: "src/server/stores/localReviewStore.ts",
+  review_commits: "src/server/stores/reviewCommitStore.ts",
+  review_changes: "src/server/stores/reviewChangeStore.ts",
   review_snapshots: "src/server/stores/reviewSnapshotStore.ts",
   working_copies: "src/server/stores/workingCopyStore.ts",
-  git_working_trees: "src/server/stores/workingTreeStore.ts",
+  git_working_trees: "src/server/stores/gitWorkingTreeStore.ts",
   review_threads: "src/server/stores/reviewThreadStore.ts",
   review_messages: "src/server/stores/reviewMessageStore.ts",
   thread_anchors: "src/server/stores/threadAnchorStore.ts",

@@ -7,8 +7,7 @@ import {
   recordLatestHunks,
   updateHunkApprovals,
 } from "../../../src/server/progress/logicalHunks";
-import { insertReviewIfMissing } from "../../../src/server/stores/reviewStore";
-import { newReviewId } from "../../../src/server/reviews/reviews";
+import { insertReviewIfMissing, newReviewId } from "../../../src/server/reviews/reviews";
 import { createCaller } from "../../../src/server/trpc/router";
 import { testServices } from "../../support/testServices";
 

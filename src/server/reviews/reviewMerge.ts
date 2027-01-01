@@ -1,11 +1,14 @@
 import type { Database } from "bun:sqlite";
+import { storeMergedReviewAliases } from "../stores/reviewAliasStore";
+import { storeMergedReviewCommits } from "../stores/reviewCommitStore";
+import { updateMergedLocalReviews } from "../stores/localReviewStore";
 import type { Storage } from "../database/storage";
 import type { ReviewId } from "../../shared/reviews/reviews";
 import {
   updateReconciledHeadsCleared,
   deleteReview,
   queryLinkCandidates,
-  storeMergedReview,
+  updateMergedReview,
 } from "../stores/reviewStore";
 import { storeMergedCommentReads } from "../stores/reviewCommentReadStore";
 import { updateMergedPendingReviewReceipts } from "../stores/pendingReviewReceiptStore";
@@ -53,7 +56,10 @@ export function linkReviews(storage: Storage): void {
  */
 function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
   const db = storage.db;
-  storeMergedReview(db, from, to);
+  updateMergedReview(db, from, to);
+  storeMergedReviewCommits(db, from, to);
+  storeMergedReviewAliases(db, from, to);
+  updateMergedLocalReviews(db, from, to);
   storeMergedCommentReads(db, from, to);
   // Only the PR page saves drafts and publication receipts, using the PR alias.
   // Before this merge, the local review had no PR alias, so it has no draft or receipts of its own.
