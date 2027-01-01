@@ -10,8 +10,10 @@
 
 # Files and modules
 
-- Code lives in `src/client` (the React app), `src/server` (the daemon), `src/shared` (pure types and logic), `src/cli` and `src/integrations`. `src/shared` must not import from `src/client` or `src/server`, and the client imports only types from the server. `test/unit/architecture.test.ts` checks both.
-- Group files by feature. A feature uses the same folder name on every side where it exists, such as `inbox`, `pullRequests`, `discussions`, `progress` or `workingCopies`. A feature's tRPC procedures sit in its folder, and `src/server/trpc/router.ts` composes them.
+- Keep pure types and logic in `src/shared/`, independent of `src/client/` and `src/server/`. The client's only server import is `import type { AppRouter }` from `server/trpc/router`. Get `ReviewRef` from `src/shared/reviews/reviews.ts`.
+- Group rules by feature. Use `reviews/` for Biff reviews and pending drafts. Use `prs/` for GitHub PRs and submitted reviews, and `prs/inbox/` for inbox lists. Use `workingCopies/` for checkouts and `agentSessions/` for sessions and snapshots. Mirror those paths in shared code, client data access and tests.
+- Use the table's noun in lower camel case for an entity module. I.e. `review_threads` gives `reviewThreadStore.ts`, `ReviewThreadRow`, `reviews/reviewThreads.ts` and `test/unit/reviews/reviewThreads.test.ts`. Keep singular names singular (`pr_user_state` → `prUserState.ts`). Use `pr` in paths and `Pr` inside compound names. Keep reader-facing names such as `ReviewProgress`.
+- Create an entity module only when it owns a rule. Name a standalone workflow across entities for the operation, such as `reviews/reviewMerge.ts`. Keep transactions and store calls in feature modules. A feature's `*Router.ts` validates requests and calls those modules. `src/server/trpc/router.ts` composes the procedures. `test/unit/architecture.test.ts` checks the import and transaction boundaries.
 - Name a file after the concept it holds, not after one function in it.
 - Put a small helper next to its only caller, or in the module that owns its concept. Don't create a file for one small function, hook, or constant.
 - A new file is right for a real concept: a component with its own state or markup, a cohesive hook, or a domain module with several related functions.
@@ -38,7 +40,7 @@
 # Tests
 
 - `test/unit/` (`bun test`) covers procedures and domain code over real SQLite and repositories; `test/browser/` (Playwright) covers the UI against a real Biff server with fake GitHub and working copies; `test/e2e/` (`bun test`) covers the UI against a real server. See [test/README.md](test/README.md) for which to use.
-- Put a test in the feature folder for the behavior it asserts, such as `test/unit/inbox/` or `test/browser/discussions/`. Helpers go in `test/support/`, GitHub stand-ins in `test/fakes/`, and shared diffs in `test/fixtures/`.
+- Put a test in the feature folder for the behavior it asserts, such as `test/unit/prs/inbox/` or `test/browser/reviews/`. Helpers go in `test/support/`, GitHub stand-ins in `test/fakes/`, and shared diffs in `test/fixtures/`.
 - In a browser spec, each test arranges exactly the data it needs in its own `// Given`, through the real API and the test router's create/read/update/delete procedures. No scenario or seed procedures, and no shared fixtures that encode several use cases.
 
 # Formatting and lint

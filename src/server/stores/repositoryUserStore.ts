@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { MentionUser } from "../../shared/pullRequests/pullRequests";
+import type { MentionUser } from "../../shared/prs/prs";
 
 /** A repository's saved mention list, and when it was fetched. */
 export interface RepositoryUsersSnapshot {
@@ -21,7 +21,11 @@ export function queryRepositoryUsers(
   return { updatedAt: row.users_fetched_at_ms, users: queryUsers(db, repo) };
 }
 
-/** Upsert the listed users and delete anyone GitHub omitted from the complete list. */
+/**
+ * Upsert the listed users and delete users absent from GitHub's complete list.
+ * Call this and `upsertRepositoryUsersFetchedAt` in one transaction.
+ * Otherwise, a failed write could leave mention searches using a partial list for a week.
+ */
 export function storeRepositoryUsers(db: Database, repo: string, users: MentionUser[]): void {
   // Update users who are still listed in place, so their row IDs stay the same across refreshes.
   const save = db.query(`INSERT INTO repository_users (repository_id, login, name) VALUES (?, ?, ?)

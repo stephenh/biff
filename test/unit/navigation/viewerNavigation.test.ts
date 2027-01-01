@@ -25,10 +25,10 @@ import {
   type ViewerNavigation,
 } from "../../../src/client/navigation/viewerNavigation";
 import { importGroupId, importGroups } from "../../../src/client/folds/importFolds";
-import type { FollowUpTarget } from "../../../src/client/progress/FollowUpList";
+import type { FollowUpTarget } from "../../../src/client/reviews/FollowUpList";
 import { parsePatch } from "../../../src/client/viewer/patches";
 import { identifyHunks, type RenderedHunk } from "../../../src/shared/diffs/hunkIdentity";
-import type { ThreadFollowUp } from "../../../src/shared/progress/followUps";
+import type { ThreadFollowUp } from "../../../src/shared/reviews/followUps";
 
 describe("viewerNavigation", () => {
   let files: FileDiffMetadata[];

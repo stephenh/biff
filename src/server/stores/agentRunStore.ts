@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { runActive, type AgentRun } from "../../shared/discussions/discussion";
+import { runActive, type AgentRun } from "../../shared/reviews/reviewThreads";
 
 /** Row order breaks ties when a retry starts in the same millisecond as the previous attempt. */
 export function queryLatestRun(db: Database, threadId: string): AgentRun | undefined {

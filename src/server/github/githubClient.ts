@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type {
   Commit,
   FailedCheck,
@@ -7,15 +6,24 @@ import type {
   PullRequest,
   PullRequestStatus,
   PullRequestSummary,
-} from "../../shared/pullRequests/pullRequests";
-import type { Conversation, GitHubComment } from "../../shared/discussions/githubComments";
-import type { PendingComment, ReviewSubmission } from "../../shared/discussions/pendingReview";
+} from "../../shared/prs/prs";
+import type { Conversation, GitHubComment } from "../../shared/reviews/githubComments";
+import type { PendingComment, ReviewSubmission } from "../../shared/reviews/pendingReviews";
 import type { RunCommand } from "../daemon/commands";
 import { hideWhitespace } from "../../shared/diffs/hideWhitespace";
-import type { InboxTab, PullRequestRead, TrackedPullRequest } from "../../shared/inbox/inbox";
+import type { InboxTab, PullRequestRead, TrackedPullRequest } from "../../shared/prs/inbox/inbox";
 import { parsePatchFiles } from "@pierre/diffs";
 import { prAlias } from "../../shared/reviews/reviewAliases";
 import { GhCommand } from "./ghCommand";
+import {
+  editedBody,
+  findByMarker,
+  findReviewByComments,
+  markedInlineBody,
+  publicationMarker,
+  stripPublicationMarker,
+  withMarker,
+} from "./publicationMarkers";
 
 /** GitHub includes these fields on the PR itself. Only the client needs them for writes. */
 interface RestPullRequest extends PullRequest {
@@ -784,11 +792,10 @@ export class GhClient implements GitHubClient {
     submissionId?: string,
   ): Promise<GitHubComment> {
     if (submissionId === undefined) return this.writeReview(repo, number, submission);
-    const marker = publicationMarker(submissionId, submissionId);
     return this.writeReview(
       repo,
       number,
-      { ...submission, body: `${submission.body}\n\n${marker}` },
+      { ...submission, body: withMarker(submission.body, submissionId) },
       true,
     );
   }
@@ -1091,145 +1098,6 @@ export interface GitHubThread {
   viewerCanResolve: boolean;
   viewerCanUnresolve: boolean;
   comments: { nodes: { databaseId: number; lastEditedAt?: string | null }[] };
-}
-
-/**
- * The hidden marker ending a published comment's body, which a retry finds to recover a lost receipt.
- *
- * The groups hold the thread ID, message ID and optional digest of the original pending text.
- */
-const publicationMarkerSuffix =
-  /(?:^|\r?\n\r?\n)<!-- biff:([a-f0-9-]+):([a-f0-9-]+)(?::([a-f0-9]{64}))? -->\s*$/;
-
-/** GitHub edits change the visible text but keep the receipt for the original submission. */
-export function editedBody(original: string, body: string): string {
-  const marker = original.match(publicationMarkerSuffix)?.[0];
-  return marker ? `${body}\n\n${marker.trim()}` : body;
-}
-
-/**
- * Give the same pending comment version the same receipt in a review and an immediate post.
- *
- * The two IDs still link the post to its Biff message. The digest distinguishes edits to that
- * message even after someone changes the visible text on GitHub.
- */
-export function markedInlineBody(
-  comment: Pick<PendingComment, "id" | "body">,
-  submissionId?: string,
-): string {
-  if (!comment.id || comment.id !== submissionId) return withMarker(comment.body, submissionId);
-  return `${comment.body}\n\n${publicationMarker(comment.id, comment.id, comment.body)}`;
-}
-
-/**
- * The hidden receipt Biff appends to a published body, so a retry can find what GitHub already accepted.
- *
- * I.e. a Biff thread's reply is `<!-- biff:<thread ID>:<message ID> -->`; a review or immediate comment repeats its submission ID.
- */
-export function publicationMarker(
-  threadId: string,
-  messageId: string,
-  pendingBody?: string,
-): string {
-  const version = pendingBody === undefined ? "" : `:${bodyDigest(pendingBody)}`;
-  return `<!-- biff:${threadId}:${messageId}${version} -->`;
-}
-
-/** Match older receipts by visible text because they did not record the submitted version. */
-export function matchesSubmittedText(published: string, expected: string): boolean {
-  const digest = published.match(publicationMarkerSuffix)?.[3];
-  return digest
-    ? digest === bodyDigest(expected)
-    : withoutPublicationMarker(published) === expected;
-}
-
-/** SHA-256 in hex gives the marker a fixed length regardless of the comment size. */
-export function bodyDigest(body: string): string {
-  return createHash("sha256").update(body).digest("hex");
-}
-
-/** The Biff thread and message named by a published body's marker, if it has one. */
-export function publicationMarkerIds(
-  body: string,
-): { threadId: string; messageId: string } | undefined {
-  const match = body.match(publicationMarkerSuffix);
-  return match ? { threadId: match[1], messageId: match[2] } : undefined;
-}
-
-/**
- * Recover a later review that already included every comment and the requested summary and outcome.
- *
- * An immediate post can reach GitHub even when its response never reaches Biff. A partial match
- * cannot acknowledge a review, but before a write it must also prevent sending those words twice.
- */
-export function findReviewByComments(
-  reviews: GitHubComment[],
-  comments: GitHubComment[],
-  submission: ReviewSubmission,
-  beforeWrite: boolean,
-): GitHubComment | undefined {
-  const roots = comments.filter((entry) => !entry.in_reply_to_id);
-  const matches = submission.comments.map((comment) =>
-    comment.id
-      ? findByMarker(roots, publicationMarker(comment.id, comment.id), comment.body)
-      : undefined,
-  );
-  if (!matches.some(Boolean)) return;
-
-  // GitHub groups a standalone post under an empty COMMENTED review. An explicit Biff review
-  // with no visible summary still has a hidden submission marker in its raw body.
-  const reviewId = matches[0]?.pull_request_review_id;
-  const receipt = reviews.find((review) => review.id === reviewId);
-  if (
-    receipt &&
-    receipt.commit_id === submission.commitId &&
-    receipt.state !== "PENDING" &&
-    (receipt.state !== "COMMENTED" || receipt.body?.trim()) &&
-    matches.every((entry) => entry?.pull_request_review_id === receipt.id) &&
-    (submission.event !== "APPROVE" || receipt.state === "APPROVED") &&
-    (submission.event !== "REQUEST_CHANGES" || receipt.state === "CHANGES_REQUESTED") &&
-    (!submission.body.trim() || stripPublicationMarker(receipt).body === submission.body)
-  )
-    return receipt;
-
-  if (beforeWrite)
-    throw new Error(
-      "GitHub already has a comment in this review. Refresh before submitting the remaining review.",
-    );
-}
-
-/** Prefer the original submission version. Older markers require the visible text to match. */
-export function findByMarker(
-  comments: GitHubComment[],
-  marker: string,
-  expectedBody?: string,
-): GitHubComment | undefined {
-  return comments.find((comment) => {
-    const body = comment.body ?? "";
-    const ids = publicationMarkerIds(body);
-    return (
-      ids &&
-      publicationMarker(ids.threadId, ids.messageId) === marker &&
-      (expectedBody === undefined || matchesSubmittedText(body, expectedBody))
-    );
-  });
-}
-
-/** `body` with the hidden marker for `submissionId` appended, or `body` alone without one. */
-function withMarker(body: string, submissionId: string | undefined): string {
-  return submissionId === undefined
-    ? body
-    : `${body}\n\n${publicationMarker(submissionId, submissionId)}`;
-}
-
-/** The comment with its hidden publication marker removed, for display. GitHub keeps the marker. */
-export function stripPublicationMarker(comment: GitHubComment): GitHubComment {
-  return { ...comment, body: withoutPublicationMarker(comment.body ?? "") };
-}
-
-/** A published body without its hidden receipt marker, as the reader wrote it. */
-export function withoutPublicationMarker(body: string): string {
-  return body.replace(publicationMarkerSuffix, "");
 }
 
 /** A GitHub thread's resolution and what the viewer may change. */
