@@ -1,11 +1,11 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type { ReviewLine } from "../../shared/discussions/discussion";
+import type { ReviewLine } from "../../shared/reviews/reviewThreads";
 import { isImportOnly, matchesHunk, type RenderedHunk } from "../../shared/diffs/hunkIdentity";
 import type { ImportGroup } from "../../shared/diffs/importGroups";
-import { followUpKey, type FollowUp } from "../../shared/progress/followUps";
+import { followUpKey, type FollowUp } from "../../shared/reviews/followUps";
 import type { FoldedRange } from "../folds/deletionFolds";
 import { firstNonImportHunk, foldedImportAt, importGroupId } from "../folds/importFolds";
-import type { FollowUpTarget } from "../progress/FollowUpList";
+import type { FollowUpTarget } from "../reviews/FollowUpList";
 import { hunkStarts, lineLocation, rowOf } from "./navigation";
 
 /** A file, a hunk in it, and optionally a unified row, which hunk navigation steps between. */

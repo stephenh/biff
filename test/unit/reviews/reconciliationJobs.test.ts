@@ -6,7 +6,7 @@ import {
   startReviewReconciliation,
   waitForReviewState,
 } from "../../../src/server/reviews/reconciliationJobs";
-import { hunkApprovals } from "../../../src/server/progress/logicalHunks";
+import { hunkApprovals } from "../../../src/server/reviews/logicalHunks";
 import { identifyPatchHunks, matchesHunk } from "../../../src/shared/diffs/hunkIdentity";
 import { prAlias } from "../../../src/shared/reviews/reviewAliases";
 import { reviewIdFor } from "../../support/reviewIds";

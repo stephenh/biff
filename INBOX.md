@@ -184,12 +184,12 @@ New changes is a durable flag, separate from GitHub's review request, my approva
 unread messages, follow-ups, and hunk approvals. It applies after any completed
 review, not only an approval:
 
-| Situation                                                       | Copy                                                 |
-| --------------------------------------------------------------- | ---------------------------------------------------- |
-| I approved, then reviewable code changed                        | **New changes · you previously approved**            |
-| I requested changes, then reviewable code changed               | **New changes · you requested changes**              |
-| I submitted a comment-only review, then reviewable code changed | **New changes since your review**                    |
-| I have never submitted a review                                 | Ordinary review-request status; no New changes badge |
+| My last GitHub review | What I see after reviewable code changes             |
+| --------------------- | ---------------------------------------------------- |
+| Approved              | **New changes · you previously approved**            |
+| Requested changes     | **New changes · you requested changes**              |
+| Comment only          | **New changes since your review**                    |
+| None                  | Ordinary review-request status; no New changes badge |
 
 - Biff compares newly present reviewable hunks against the previous complete,
   classified PR comparison. A hunk Biff saw earlier, such as one from a
@@ -271,7 +271,7 @@ shared across browser tabs, browsers and restarts.
 
 - `a` archives the focused PR, or restores it if it's already archived. `s` snoozes
   it, or unsnoozes it if it's already snoozed.
-- Actions apply immediately and save in the background, one at a time for each PR.
+- Actions apply immediately. The browser sends each save in the background.
   Other rows, navigation, and rapid reversals remain available.
 - A failed save reloads the server's state, and the failure stays in Activity with Retry.
 - A saved action shows Undo for five seconds. Undo sets the PR's personal state back
@@ -294,13 +294,16 @@ explicitly cleared or its underlying hunk/thread genuinely disappears.
 
 ## Implementation references
 
-- [Types and filters](src/shared/inbox/inbox.ts)
-- [State, refresh, and archival](src/server/inbox/inbox.ts)
+- [Types and filters](src/shared/prs/inbox/inbox.ts)
+- [Inbox lists, triage and automatic archival](src/server/prs/inbox/inbox.ts)
+- [Queue refresh and membership](src/server/prs/prSync.ts)
+- [Merged and reopened PRs](src/server/prs/prLifecycle.ts)
 - [GitHub discovery and current review requests](src/server/github/githubClient.ts)
-- [Relevant discussion messages](src/shared/discussions/commentActivity.ts)
-- [Inbox actions and author hierarchy](src/client/inbox/PullRequests.tsx)
-- [Rows, counts, and author tabs](src/client/inbox/visibleInboxRows.ts)
-- [Shared thread receipts](src/client/discussions/useCommentReads.ts)
-- [Follow-up persistence](src/server/progress/followUps.ts)
-- [New-change attention and acknowledgment](src/server/inbox/newChanges.ts)
-- [Classified PR comparison](src/server/progress/recordPrHunks.ts)
+- [Relevant discussion messages](src/shared/reviews/commentActivity.ts)
+- [Inbox actions and Undo](src/client/prs/inbox/useInboxTriage.ts)
+- [Author hierarchy](src/client/prs/inbox/PullRequests.tsx)
+- [Rows, counts, and author tabs](src/client/prs/inbox/visibleInboxRows.ts)
+- [Shared thread receipts](src/client/reviews/useReviewCommentReads.ts)
+- [Follow-up persistence](src/server/reviews/followUps.ts)
+- [New-change attention and acknowledgment](src/server/prs/prUserState.ts)
+- [Classified PR comparison](src/server/reviews/reconciliation.ts)

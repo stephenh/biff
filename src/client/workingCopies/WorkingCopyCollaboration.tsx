@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { AgentSession } from "../../shared/agentSession";
+import type { AgentSession } from "../../shared/agentSessions/agentSessions";
 import type { LocalSnapshot } from "../../shared/workingCopies/workingCopies";
 import { WorkingCopyReviewView } from "./WorkingCopyReview";
 import { useActivity } from "../resources/activity";
 import { subscribeAgentSession } from "../resources/resourceEvents";
 import { trpc } from "../resources/trpc";
-import { useUnsentLine } from "../discussions/localDrafts";
+import { useUnsentLine } from "../reviews/localDrafts";
 import { UpdateNotice } from "../ui/UpdateNotice";
 
 /**

@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
-import type { InboxTab } from "../../shared/inbox/inbox";
+import type { InboxTab } from "../../shared/prs/inbox/inbox";
 
-/** Refresh history for one inbox tab. */
+/** One inbox tab's last successful refresh time and latest refresh error. */
 export interface InboxQueueRow {
   id: number;
   /** When Biff last saved a successful listing, or zero if every attempt failed. */

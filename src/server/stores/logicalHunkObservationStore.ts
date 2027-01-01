@@ -1,5 +1,9 @@
 import type { Database } from "bun:sqlite";
-import type { Comparison, HunkHistory, HunkObservation } from "../../shared/progress/hunkHistory";
+import type {
+  Comparison,
+  HunkHistory,
+  HunkObservation,
+} from "../../shared/reviews/logicalHunkObservations";
 import type { HunkText } from "../../shared/diffs/hunkText";
 import type { ReviewId } from "../../shared/reviews/reviews";
 

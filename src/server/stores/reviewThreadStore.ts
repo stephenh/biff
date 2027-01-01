@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
-import type { ReviewThread } from "../../shared/discussions/discussion";
-import type { GitHubComment } from "../../shared/discussions/githubComments";
+import type { ReviewThread } from "../../shared/reviews/reviewThreads";
+import type { GitHubComment } from "../../shared/reviews/githubComments";
 import type { ReviewId } from "../../shared/reviews/reviews";
 
 export interface ReviewThreadRow {

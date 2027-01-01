@@ -1,4 +1,4 @@
-import type { ComparisonSource, InlineComparisons } from "../progress/useApprovalEdits";
+import type { ComparisonSource, InlineComparisons } from "../reviews/useApprovalEdits";
 import { textRange } from "../search/fileSearchMatches";
 import { captureLineAnchor } from "./lineAnchor";
 

@@ -2,24 +2,24 @@ import { reviewIdFor } from "../../support/reviewIds";
 import {
   commentReadsByAlias,
   markCommentsRead,
-} from "../../../src/server/discussions/commentReads";
+} from "../../../src/server/reviews/reviewCommentReads";
 import { findOrCreateReview } from "../../../src/server/reviews/reviews";
 import {
   editVersion,
   humanChange,
   readDiscussion,
   updateDiscussion,
-} from "../../../src/server/discussions/discussionThreads";
-import { newMessage } from "../../../src/server/discussions/reviewMessages";
+} from "../../../src/server/reviews/reviewThreads";
+import { newMessage } from "../../../src/server/reviews/reviewMessages";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
 import { AgentSessions } from "../../../src/server/agentSessions/agentSessions";
 import { WorkingCopies } from "../../../src/server/workingCopies/workingCopies";
 import type { LocalSnapshot } from "../../../src/shared/workingCopies/workingCopies";
-import type { ReviewThread } from "../../../src/shared/discussions/discussion";
+import type { ReviewThread } from "../../../src/shared/reviews/reviewThreads";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
-import { acceptSnapshot } from "../../../src/server/reviews/reviewSnapshots";
+import { acceptSnapshot } from "../../../src/server/agentSessions/reviewSnapshots";
 import { openInbox } from "../../support/openInbox";
 
 describe("Storage", () => {
