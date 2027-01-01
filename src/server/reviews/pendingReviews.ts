@@ -39,7 +39,8 @@ export function readPendingReview(storage: Storage, reviewId: ReviewId): Promise
  * across tabs.
  *
  * `version` is the browser's edit time, so a save that arrives late cannot replace newer text. The
- * server keeps its own locations for existing comments, except when the reader re-anchors one.
+ * server advances it when clearing a published summary to reject retries of the last save.
+ * Biff keeps existing comment locations unless the reader re-anchors one.
  * Published or removed comments stay that way. `addOnly` saves new comments without touching the
  * summary, other comments, or the version, so publishing never loses a comment.
  */
@@ -68,9 +69,10 @@ export async function savePendingReview(
         if (owner && owner !== reviewId) throw new Error("This comment belongs to another review.");
         const existing = threads.find((entry) => entry.id === thread.id);
         if (existing) {
-          if (existing.kind === "insight")
+          if (existing.discarded || existing.messages[0]?.published) continue;
+          if (existing.kind !== "pendingReview")
             throw new Error("Copy the text into a new review comment.");
-          if (addOnly || existing.discarded || existing.messages[0]?.published) continue;
+          if (addOnly) continue;
           existing.messages[0].body = thread.messages[0].body;
           if (pendingReview.comments.find((comment) => comment.id === thread.id)?.reanchor) {
             existing.anchor = thread.anchor;
@@ -107,30 +109,20 @@ export async function savePendingReview(
 }
 
 /**
- * Clear what a published review sent, and keep anything whose text changed since.
- *
- * The browser locks the pending review while it publishes, so normally nothing changed. A comment
- * edited in another tab meanwhile stays in the pending review with its newer text. A publication
- * receipt keeps a recovered response from clearing a summary typed after the first acknowledgement.
+ * Retire the submitted summary and comments in the caller's transaction, keeping newer edits.
+ * Return true for a new receipt so the caller can notify discussion listeners after commit.
  */
-export async function clearPublishedPendingReview(
-  storage: Storage,
+export function retirePublishedDraft(
+  db: Database,
   reviewId: ReviewId,
   sent: PendingReview,
-  publicationId?: number,
-): Promise<void> {
-  let changed = false;
-  await storage.serialize("review", async () =>
-    storage.db.transaction(() => {
-      const db = storage.db;
-      if (publicationId !== undefined && !insertPublicationReceipt(db, reviewId, publicationId))
-        return;
-      updateSentSummaryCleared(db, reviewId, sent.body);
-      clearPublishedComments(db, reviewId, sent.comments);
-      changed = true;
-    })(),
-  );
-  if (changed) notifyDiscussion(storage);
+  publicationId: number,
+): boolean {
+  // A retry must leave a new draft alone even if it matches the published review.
+  if (!insertPublicationReceipt(db, reviewId, publicationId)) return false;
+  updateSentSummaryCleared(db, reviewId, sent.body, sent.version ?? 0);
+  clearPublishedComments(db, reviewId, sent.comments);
+  return true;
 }
 
 /** Retire published drafts in the receipt transaction, leaving newer unsent wording intact. */

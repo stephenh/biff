@@ -48,7 +48,7 @@ interface PendingReviewStore {
   listeners: Set<() => void>;
   /** The version of the newest edit the server has not confirmed, or 0 once it has. */
   pending: number;
-  /** The newest version this tab sent, so the next one is always larger. */
+  /** The latest local edit version, including any unsaved edit restored after reload. */
   sent: number;
   timer?: ReturnType<typeof setTimeout>;
   loading?: Promise<void>;
@@ -101,6 +101,9 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
   const content = useMemo(
     () => ({
       ...snapshot.content,
+      // If the reader submits before autosave finishes, use the version `flush` will save.
+      // Sending the last confirmed version instead would leave the published summary pending.
+      version: store.pending || snapshot.content.version,
       commitId,
       comments: snapshot.content.comments.map((comment) => ({
         ...comment,
@@ -361,15 +364,19 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
     }
   }
 
-  /** Remove what GitHub published; text that changed since it was sent stays in the pending review. */
-  function acknowledge(sent: Pick<PendingReview, "body" | "comments">) {
+  /** Clear the published summary and comments while keeping newer edits, even with identical summary text. */
+  function acknowledge(sent: Pick<PendingReview, "body" | "comments" | "version">) {
     const current = store.snapshot.content;
     retireReviewDrafts(alias, sent.comments);
     // update retires Retry only for removed comments. A newer version can have its own failure.
     update({
       content: {
         ...current,
-        body: current.body === sent.body ? "" : current.body,
+        // An unsaved edit still carries the last confirmed version.
+        body:
+          !store.pending && current.version === sent.version && current.body === sent.body
+            ? ""
+            : current.body,
         comments: current.comments.filter(
           (comment) =>
             !sent.comments.some((entry) => entry.id === comment.id && entry.body === comment.body),
@@ -415,9 +422,10 @@ export function usePendingReview(pr: PullRequestRef, commitId: string, baseCommi
     store.listeners.forEach((listener) => listener());
   }
 
-  /** Strictly increasing per tab, even within one millisecond. */
+  /** Advance past both local and confirmed edits, even if the clock moved backward before reload. */
   function nextVersion(): number {
-    store.sent = Math.max(Date.now(), store.sent + 1);
+    const confirmed = store.snapshot.content.version ?? 0;
+    store.sent = Math.max(Date.now(), store.sent + 1, confirmed + 1);
     return store.sent;
   }
 
@@ -453,16 +461,17 @@ function getStore(alias: string, commitId: string): PendingReviewStore {
   let store = stores.get(alias);
   if (store) return store;
   const saved = readBrowserCopy(alias);
+  const pending = saved?.pending ?? 0;
   store = {
     snapshot: {
-      content: saved ?? { commitId, body: "", comments: [] },
+      content: saved?.content ?? { commitId, body: "", comments: [] },
       loaded: false,
       storageError: "",
       publishing: false,
     },
     listeners: new Set(),
-    pending: saved ? Date.now() : 0,
-    sent: 0,
+    pending,
+    sent: pending,
   };
   stores.set(alias, store);
   return store;
@@ -472,7 +481,7 @@ function getStore(alias: string, commitId: string): PendingReviewStore {
 function persistBrowser(alias: string, store: PendingReviewStore) {
   const saved = writeJson(
     `biff:review-current:${alias}`,
-    store.pending ? store.snapshot.content : undefined,
+    store.pending ? { ...store.snapshot.content, pendingVersion: store.pending } : undefined,
   );
   if (!saved)
     store.snapshot = {
@@ -488,16 +497,24 @@ function persistBrowser(alias: string, store: PendingReviewStore) {
  * The previous release also kept copies the server had already saved, marked
  * `browserPending: false`. Restoring one would save stale text over the server's pending review.
  */
-function readBrowserCopy(alias: string): PendingReview | undefined {
-  // The server's pending review is still available when the copy is missing or rejected.
-  return readJson(`biff:review-current:${alias}`, isUnsavedCopy);
+function readBrowserCopy(alias: string) {
+  const saved = readJson(`biff:review-current:${alias}`, isUnsavedCopy);
+  if (!saved) return;
+  // Keep the original edit version so a retry after reload clears the submitted summary.
+  // Older clients only stored the last confirmed version, so give their unsaved edit a fresh version.
+  const { pendingVersion, ...content } = saved;
+  return { content, pending: pendingVersion ?? Date.now() };
 }
 
-/** Whether a saved value is a pending review the server hasn't saved yet. */
-function isUnsavedCopy(value: unknown): value is PendingReview {
+/** Whether the browser copy contains an unsaved pending review. */
+function isUnsavedCopy(value: unknown): value is PendingReview & { pendingVersion?: number } {
   return (
     isJsonObject(value) &&
     value.browserPending !== false &&
+    (value.pendingVersion === undefined ||
+      (typeof value.pendingVersion === "number" &&
+        Number.isSafeInteger(value.pendingVersion) &&
+        value.pendingVersion > 0)) &&
     typeof value.body === "string" &&
     Array.isArray(value.comments)
   );

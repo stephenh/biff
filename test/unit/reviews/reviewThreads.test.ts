@@ -1,7 +1,8 @@
 import { reviewIdFor } from "../../support/reviewIds";
+import { newReviewThread } from "../../support/reviewThreads";
 import {
   readPendingReview,
-  clearPublishedPendingReview,
+  retirePublishedDraft,
 } from "../../../src/server/reviews/pendingReviews";
 import { updateDiscussion, readDiscussion } from "../../../src/server/reviews/reviewThreads";
 import { findOrCreateLocalReview } from "../../../src/server/reviews/localReviews";
@@ -225,6 +226,50 @@ describe("reviewThreads", () => {
     ]);
   });
 
+  test("a pending review cannot overwrite a private thread on the same review", async () => {
+    // Given a private discussion with the same ID as the incoming comment
+    await updateDiscussion(storage, scope, (discussion) => {
+      discussion.threads.push(newReviewThread({ id, body: "Private question", commitId: first }));
+    });
+    // When a pending review tries to edit that thread
+    const saving = threadSync.savePendingReview("example/project", 12, draft());
+    // Then Biff rejects the save and keeps the private question
+    await expect(saving).rejects.toThrow("Copy the text into a new review comment.");
+    expect((await readDiscussion(storage, scope)).threads[0].messages[0].body).toEqual(
+      "Private question",
+    );
+  });
+
+  test("replaying the last save after publication keeps the draft empty", async () => {
+    // Given a published review
+    const original = { ...draft(), version: 7 };
+    const sent = await threadSync.savePendingReview("example/project", 12, original);
+    await submitReview(createApi(services), sent, crypto.randomUUID());
+    // When the browser retries the same save
+    const current = await threadSync.savePendingReview("example/project", 12, original);
+    // Then the summary and comments stay empty
+    expect(current).toMatchObject({ body: "", comments: [] });
+  });
+
+  test("publishing keeps a newer summary when another tab saves the same wording", async () => {
+    // Given a saved summary
+    const original = { ...draft(), version: 7, comments: [] };
+    await threadSync.savePendingReview("example/project", 12, original);
+    // And another tab saves the same wording before GitHub replies
+    const submit = github.submitReview.bind(github);
+    github.submitReview = async (...args) => {
+      await threadSync.savePendingReview("example/project", 12, { ...original, version: 8 });
+      return submit(...args);
+    };
+    // When Biff receives the receipt for the earlier submission
+    await submitReview(createApi(services), original, crypto.randomUUID());
+    // Then the newer summary remains pending
+    expect(await readPendingReview(storage, reviewIdFor(storage, scope))).toMatchObject({
+      version: 8,
+      body: original.body,
+    });
+  });
+
   test("a save that arrives late cannot replace newer text", async () => {
     // Given a draft saved at time 1
     await threadSync.savePendingReview("example/project", 12, { ...draft(), version: 1 });
@@ -287,7 +332,7 @@ describe("reviewThreads", () => {
     );
   });
 
-  test("publication acknowledgement keeps text another tab changed meanwhile", async () => {
+  test("retiring a published draft keeps newer edits from another tab", async () => {
     // Given an immutable review submission
     const sent = await threadSync.savePendingReview("example/project", 12, draft());
     // And another tab saved a newer edit before GitHub acknowledged it
@@ -299,7 +344,7 @@ describe("reviewThreads", () => {
     });
 
     // When the older submission succeeds
-    await clearPublishedPendingReview(storage, reviewIdFor(storage, scope), sent);
+    retirePublishedDraft(storage.db, reviewIdFor(storage, scope), sent, 42);
     const current = await readPendingReview(storage, reviewIdFor(storage, scope));
 
     // Then the newer text remains in the draft, as the same comment
@@ -545,15 +590,15 @@ describe("reviewThreads", () => {
     ]);
   });
 
-  test("replaying an acknowledged review cannot consume another identical summary", async () => {
+  test("replaying an acknowledged review cannot clear a newer identical summary", async () => {
     // Given an acknowledged review and another deliberately typed identical summary
     const sent = await threadSync.savePendingReview("example/project", 12, draft());
-    await clearPublishedPendingReview(storage, reviewIdFor(storage, scope), sent, 42);
+    retirePublishedDraft(storage.db, reviewIdFor(storage, scope), sent, 42);
     const empty = await readPendingReview(storage, reviewIdFor(storage, scope));
     await threadSync.savePendingReview("example/project", 12, { ...empty, body: sent.body });
 
     // When recovering the original review receipt again
-    await clearPublishedPendingReview(storage, reviewIdFor(storage, scope), sent, 42);
+    retirePublishedDraft(storage.db, reviewIdFor(storage, scope), sent, 42);
     const current = await readPendingReview(storage, reviewIdFor(storage, scope));
 
     // Then the later summary remains unsent

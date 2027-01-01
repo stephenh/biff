@@ -216,6 +216,75 @@ describe("sinceReview", () => {
     expect(readSinceReview(storage.db, reviewIdFor(storage, scope), "me").review?.id).toEqual(1);
   });
 
+  /** Fail the last receipt write so the test can check that SQLite undoes every earlier write. */
+  function rejectComparison() {
+    storage.db.run(`CREATE TRIGGER reject_base BEFORE UPDATE OF comparison_base_sha ON pr_reviews
+      BEGIN SELECT RAISE(ABORT, 'comparison failed'); END`);
+  }
+
+  test("retrying a rolled-back publication preserves a newer identical summary", async () => {
+    // Given GitHub accepted version 7 but Biff failed to record its comparison
+    const github = reviewer();
+    const api = apiClient(createApi(testServices(storage, github, "me")));
+    const pr = { repo: "example/repo", number: 1 };
+    const draft = { pr, commitId: firstHead, body: "Reviewed", comments: [], version: 7 };
+    await api.pr.savePendingReview.mutate(draft);
+    const input = {
+      ...draft,
+      event: "COMMENT" as const,
+      baseCommitId: base,
+      submissionId: crypto.randomUUID(),
+    };
+    rejectComparison();
+    await expect(api.pr.submitReview.mutate(input)).rejects.toThrow("comparison failed");
+    storage.db.run("DROP TRIGGER reject_base");
+    // And a second tab saved the same words as version 8
+    await api.pr.savePendingReview.mutate({ ...draft, version: 8 });
+    // When a fresh service recovers the original review from GitHub
+    const restarted = apiClient(createApi(testServices(storage, github, "me")));
+    await restarted.pr.submitReview.mutate(input);
+    // Then version 8 stays pending
+    expect(await restarted.pr.pendingReview.query({ pr })).toMatchObject({
+      version: 8,
+      body: draft.body,
+    });
+  });
+
+  test("submissions without a version can recover after the receipt transaction rolls back", async () => {
+    // Given a saved review and a database that rejects the comparison after GitHub accepts it
+    const github = reviewer();
+    const api = apiClient(createApi(testServices(storage, github, "me")));
+    const pr = { repo: "example/repo", number: 1 };
+    const draft = { pr, commitId: firstHead, body: "Reviewed", comments: [] };
+    await api.pr.savePendingReview.mutate({ ...draft, version: 7 });
+    storage.db.run("UPDATE prs SET conversation_pr_updated_at=updated_at");
+    rejectComparison();
+    const input = {
+      ...draft,
+      event: "COMMENT" as const,
+      baseCommitId: base,
+      submissionId: crypto.randomUUID(),
+    };
+    // When Biff fails to record the comparison
+    await expect(api.pr.submitReview.mutate(input)).rejects.toThrow("comparison failed");
+    // Then Biff rolls back the draft and both receipts together, and a retry completes the submission
+    expect((await api.pr.pendingReview.query({ pr })).body).toEqual(draft.body);
+    expect(storage.db.query("SELECT * FROM pending_review_receipts").all()).toEqual([]);
+    expect(storage.db.query("SELECT * FROM pr_reviews").all()).toEqual([]);
+    expect(storage.db.query("SELECT last_review_id FROM pr_user_state").get()).toEqual({
+      last_review_id: null,
+    });
+    expect(storage.db.query("SELECT conversation_pr_updated_at FROM prs").get()).toEqual({
+      conversation_pr_updated_at: "2026-11-04",
+    });
+    storage.db.run("DROP TRIGGER reject_base");
+    const receipt = await api.pr.submitReview.mutate(input);
+    expect((await api.pr.pendingReview.query({ pr })).body).toEqual("");
+    expect(readSinceReview(storage.db, reviewIdFor(storage, scope), "me").review?.id).toEqual(
+      receipt.id,
+    );
+  });
+
   test("a held API submission does not absorb a concurrent base update", async () => {
     // Given a submission held at GitHub
     const held = Promise.withResolvers<void>();

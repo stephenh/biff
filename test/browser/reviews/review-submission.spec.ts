@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { withoutPublicationMarker } from "../../../src/server/github/publicationMarkers";
 import { filesFromPatch } from "../../fakes/FakeWorkingCopyProvider";
-import { holdRequests } from "../support/requests";
+import { failRequests, holdRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
 
 test.describe("Review submission", () => {
@@ -231,15 +231,74 @@ test.describe("Review submission", () => {
     await held.release();
   });
 
-  test("a published review clears the summary it sent", async ({ page, biff }) => {
-    // Given a saved summary
+  test("retrying after a failed draft save and reload clears the submitted summary", async ({
+    page,
+    biff,
+  }) => {
+    // Given the browser cannot save the summary before submitting the review
+    await createPullRequest(biff);
+    const failed = await failRequests(page, "pr.savePendingReview", "Draft unavailable");
+    await page.goto("/pr/example/project/12");
+    await page.locator(".pr-title-button").click();
+    const summary = page.getByLabel("Review summary", { exact: true });
+    const submit = page.getByRole("button", { name: "Comment", exact: true });
+    await summary.fill("Reviewed");
+    await submit.click();
+    await activityFailure(page, "Draft unavailable");
+    // When the reader reloads, restores the unsaved copy and retries
+    await failed.stop();
+    await page.reload();
+    await page.locator(".pr-title-button").click();
+    await expect(summary).toHaveValue("Reviewed");
+    const posted = page.waitForResponse(/\/pr\.submitReview$/);
+    await submit.click();
+    expect((await posted).ok()).toBe(true);
+    await page.locator(".pr-title-button").click();
+    // Then the published summary clears in both the browser and the database
+    expect(await savedSummary(biff)).toEqual("");
+    await expect(summary).toHaveValue("");
+    expect(await submittedReviews(biff)).toHaveLength(1);
+  });
+
+  test("retrying after reload keeps a newer identical summary in the browser and on the server", async ({
+    page,
+    biff,
+  }) => {
+    // Given the reader submits a summary before its background save finishes
+    await createPullRequest(biff);
+    const failure = await rejectReviews(biff);
+    await page.goto("/pr/example/project/12");
+    await page.locator(".pr-title-button").click();
+    const summary = page.getByLabel("Review summary", { exact: true });
+    const submit = page.getByRole("button", { name: "Comment", exact: true });
+    await summary.fill("Reviewed");
+    await submit.click();
+    await activityFailure(page, "GitHub rejected this review");
+    // And another tab saves identical wording at a newer version
+    const saved = await biff.api.pr.pendingReview.query({ pr });
+    await biff.api.pr.savePendingReview.mutate({ ...saved, pr, version: (saved.version ?? 0) + 1 });
+    await biff.fakes.githubFailures.delete.mutate(failure);
+    // When the reader reloads and retries the submission
+    await page.reload();
+    await page.locator(".pr-title-button").click();
+    await expect(summary).toHaveValue("Reviewed");
+    const posted = page.waitForResponse(/\/pr\.submitReview$/);
+    await submit.click();
+    expect((await posted).ok()).toBe(true);
+    await page.locator(".pr-title-button").click();
+    // Then the newer summary remains pending in both places
+    await expect(summary).toBeEnabled();
+    await expect(summary).toHaveValue("Reviewed");
+    expect(await savedSummary(biff)).toEqual("Reviewed");
+  });
+
+  test("publishing before autosave clears the submitted summary", async ({ page, biff }) => {
+    // Given a newly typed summary
     await createPullRequest(biff);
     await page.goto("/pr/example/project/12");
     await page.locator(".pr-title-button").click();
     await page.getByLabel("Review summary", { exact: true }).fill("The submitted summary.");
-    await expect.poll(() => savedSummary(biff)).toBe("The submitted summary.");
-
-    // When the review is published and GitHub accepts it
+    // When the reader submits immediately and GitHub accepts the review
     await page
       .getByRole("group", { name: "Submit review", exact: true })
       .getByRole("button", { name: "Comment", exact: true })
@@ -249,6 +308,7 @@ test.describe("Review submission", () => {
 
     // Then the summary is empty
     await expect(page.getByLabel("Review summary", { exact: true })).toHaveValue("");
+    expect(await savedSummary(biff)).toEqual("");
   });
 
   test("a new review submission replaces an earlier failed one in Activity", async ({
