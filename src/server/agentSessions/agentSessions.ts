@@ -1,6 +1,11 @@
 import { notifyDiscussion, readDiscussion, subscribeDiscussion } from "../reviews/reviewThreads";
 import { hunkApprovals } from "../reviews/logicalHunks";
-import { queryReviewByAlias, queryReviewById, queryReviewPr } from "../stores/reviewStore";
+import {
+  queryReviewByAlias,
+  queryReviewById,
+  queryReviewPr,
+  type StoredReview,
+} from "../stores/reviewStore";
 import { identifyPatchHunks, identifyMetadata, matchesHunk } from "../../shared/diffs/hunkIdentity";
 import {
   findImportGroups,
@@ -10,7 +15,7 @@ import {
 import { reviewableUnits } from "../../shared/reviews/logicalHunks";
 import { forEachLimited } from "../daemon/commands";
 import type { WorkingCopies } from "../workingCopies/workingCopies";
-import { commitReview } from "../reviews/reviews";
+import { storeSessionCommit } from "../reviews/reviews";
 import type { ReviewId } from "../../shared/reviews/reviews";
 import { acceptSnapshot, readSnapshot } from "./reviewSnapshots";
 import { deleteUnreferencedSnapshots } from "../stores/reviewSnapshotStore";
@@ -42,12 +47,7 @@ import {
   type AgentSessionRow,
 } from "../stores/agentSessionStore";
 
-/**
- * How long an unreferenced snapshot is kept, so pruning never deletes a capture in use.
- *
- * `start` and `refresh` save a snapshot, then await its review before a session references it.
- * Another working copy's `start` can prune during that await.
- */
+/** Keep unreferenced snapshots for a day before pruning them. */
 const snapshotGraceMs = 86400_000;
 
 /**
@@ -55,7 +55,7 @@ const snapshotGraceMs = 86400_000;
  *
  * A session keeps only what is its own: the code snapshot it shows, which review it belongs to, and
  * how far the agent has acknowledged the reader's feedback. Threads live in the review's discussion,
- * where `discussionActions.ts` changes them for the browser and the agent alike. The review records
+ * where `reviewThreadActions.ts` changes them for the browser and the agent alike. The review records
  * the discussion version at the reader's last change, and the session's `humanChangeVersion` is that
  * version.
  */
@@ -133,42 +133,52 @@ export class AgentSessions {
    *
    * A new session has acknowledged nothing, so the agent receives comments the reader left before it started.
    *
-   * Pass `prReview` to attach the agent to a PR's review. The snapshot can name a different review;
-   * see `sessionReview`. Without `prReview`, the session shares the snapshot's review.
+   * Pass `prAlias` to attach the agent to a PR's review. The snapshot can name a different review;
+   * see `sessionReview`. Without `prAlias`, the session shares the snapshot's review.
    */
   async start(
     snapshot: LocalSnapshot,
     agentSession: string,
-    prReview?: ReviewId,
+    prAlias?: string,
   ): Promise<AgentSession> {
-    return this.storage.serialize(`agent_working_copy:${snapshot.workingCopy.id}`, async () => {
-      const db = this.storage.db;
-      deleteSessionsBefore(db, sessionCutoff());
-      deleteUnreferencedSnapshots(db, new Date(Date.now() - snapshotGraceMs).toISOString());
-      for (const openId of queryOpenSessionIds(db, snapshot.workingCopy.id, agentSession)) {
-        const session = await this.get(openId);
-        // Compare review IDs for a PR, because the session's snapshot can name a different review.
-        const same = prReview
-          ? session.reviewId === prReview
-          : sameReview(session.snapshot, snapshot);
-        if (agentSession && same) return session;
-      }
+    const db = this.storage.db;
+    const workingCopy = snapshot.workingCopy.id;
+    // Look up the PR's review and attach the session together so a merge can't invalidate the ID.
+    const { id, created } = await this.storage.serialize("review", async () =>
+      db.transaction(() => {
+        const review = prAlias ? queryReviewByAlias(db, prAlias) : undefined;
+        if (prAlias && !review) throw new Error("Review not found. Refresh before attaching.");
+        // Someone can reopen a PR, but Biff never reopens its review, and a refresh would leave it.
+        if (review?.closed) throw new Error("Biff ended this PR's review when the PR closed.");
+        deleteSessionsBefore(db, sessionCutoff());
+        deleteUnreferencedSnapshots(db, new Date(Date.now() - snapshotGraceMs).toISOString());
+        const openIds = agentSession ? queryOpenSessionIds(db, workingCopy, agentSession) : [];
+        for (const openId of openIds) {
+          const session = this.row(openId);
+          // Compare review IDs for a PR, because the session's snapshot can name a different review.
+          const same = review
+            ? session.review_id === review.id
+            : sameReview(readSnapshot(db, session.snapshot_id), snapshot);
+          if (same) return { id: openId, created: false };
+        }
 
-      const id = crypto.randomUUID();
-      const accepted = acceptSnapshot(db, snapshot);
-      insertSession(
-        db,
-        id,
-        snapshot.workingCopy.id,
-        agentSession,
-        accepted.snapshotId!,
-        await this.sessionReview(accepted, prReview),
-        new Date().toISOString(),
-      );
-      // Update open pages. A PR page offers Send to agent once an OpenCode agent attaches to its PR.
-      notifyDiscussion(this.storage);
-      return this.get(id);
-    });
+        const id = crypto.randomUUID();
+        const accepted = acceptSnapshot(db, snapshot);
+        insertSession(
+          db,
+          id,
+          workingCopy,
+          agentSession,
+          accepted.snapshotId!,
+          this.sessionReview(accepted, review),
+          new Date().toISOString(),
+        );
+        return { id, created: true };
+      })(),
+    );
+    // A new OpenCode session enables Send to agent on open PR pages. Resuming changes nothing.
+    if (created) notifyDiscussion(this.storage);
+    return this.get(id);
   }
 
   /**
@@ -297,16 +307,25 @@ export class AgentSessions {
     if (snapshot.workingCopy.id !== previous.snapshot.workingCopy.id)
       throw new Error("Snapshot belongs to another working copy.");
 
-    const accepted = acceptSnapshot(this.storage.db, snapshot);
-    const reviewId = await this.sessionReview(accepted, previous.reviewId);
-    const saved = updateSessionSnapshot(
-      this.storage.db,
-      id,
-      accepted.snapshotId!,
-      reviewId,
-      new Date().toISOString(),
+    const db = this.storage.db;
+    await this.storage.serialize("review", async () =>
+      db.transaction(() => {
+        // Read the session again because Biff may have merged its review while we captured the snapshot.
+        const row = this.row(id);
+        const current = queryReviewById(db, row.review_id);
+        if (!current) throw new Error("The session's review no longer exists.");
+        const accepted = acceptSnapshot(db, snapshot);
+        const reviewId = this.sessionReview(accepted, current);
+        const saved = updateSessionSnapshot(
+          db,
+          id,
+          accepted.snapshotId!,
+          reviewId,
+          new Date().toISOString(),
+        );
+        if (!saved) throw new Error("Review is finished. Start a new review.");
+      })(),
     );
-    if (!saved) throw new Error("Review is finished. Start a new review.");
     // The session may have moved to another review. Update open pages, because `agentAttached` can
     // change for both reviews.
     notifyDiscussion(this.storage);
@@ -319,18 +338,17 @@ export class AgentSessions {
    * `current` is the PR's review when an agent attaches, or the session's review on a refresh. It is
    * undefined when a session starts without a PR.
    */
-  private async sessionReview(snapshot: LocalSnapshot, current?: ReviewId): Promise<ReviewId> {
+  private sessionReview(snapshot: LocalSnapshot, current?: StoredReview): ReviewId {
     // A session on an open PR's bookmark keeps the PR's review. The snapshot can name a different
     // review, because Biff links a PR to at most one working copy, and the agent may work in a second
     // one. Without a bookmark, the snapshot can be unrelated new work, so the session follows it.
-    const review = current && queryReviewById(this.storage.db, current);
-    const onPullRequest = snapshot.bookmark && review?.pr && !review.closed;
+    const onPullRequest = snapshot.bookmark && current?.pr && !current.closed;
     // Linking a PR keeps the bookmark review's ID, so the snapshot's ID stays valid.
     if (snapshot.identity && !onPullRequest) return snapshot.identity.id as ReviewId;
     // A single commit has no review, so its session keeps one of its own. A PR session records its
     // commit too, so comments on that commit pass `requireReviewSnapshot`.
-    return commitReview(
-      this.storage,
+    return storeSessionCommit(
+      this.storage.db,
       snapshot.workingCopy.id,
       snapshot.selected.commit_id,
       current,

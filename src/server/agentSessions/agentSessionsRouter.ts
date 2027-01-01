@@ -7,7 +7,7 @@ import type { AgentSession, SessionSummary } from "../../shared/agentSessions/ag
 import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import type { PullRequestRef as PullRequestRefValue } from "../../shared/reviews/reviews";
 import type { Services } from "../daemon/services";
-import { findOrCreateReview, recordPullRequest } from "../reviews/reviews";
+import { recordPullRequest } from "../reviews/reviews";
 import { PullRequestRef } from "../trpc/refs";
 
 /** One agent session, by the UUID `biff review start` printed. */
@@ -198,12 +198,14 @@ export async function startSession(
   const { workingCopies, agentSessions, storage, github } = services;
   const { revision, pr } = target;
   let bookmark = target.bookmark;
+  let prAlias: string | undefined;
   if (pr) {
     const current = await github.pullRequest(pr.repo, pr.number);
     if (current.state === "closed") throw new Error("The PR is closed.");
     // Create the PR's review now, so the agent can attach before the reader first opens the PR.
     const head = current.head.sha;
-    await recordPullRequest(storage, reviewAlias(pr), [head], false, head);
+    prAlias = reviewAlias(pr);
+    await recordPullRequest(storage, prAlias, [head], false, head);
     // Show the agent's own copy of the PR's bookmark, which can have commits it hasn't pushed yet.
     bookmark = current.head.ref;
   }
@@ -218,10 +220,5 @@ export async function startSession(
     workingCopies,
   );
 
-  // Look up the PR's review only after preparing the snapshot. Preparing can merge that review into
-  // a local review and delete it, so an earlier ID could name a deleted review.
-  const review = pr && (await findOrCreateReview(storage, reviewAlias(pr)));
-  // Someone can reopen a PR, but Biff never reopens its review, and a refresh would leave it.
-  if (review?.closed) throw new Error("Biff ended this PR's review when the PR closed.");
-  return agentSessions.start(snapshot, agentSession, review?.id);
+  return agentSessions.start(snapshot, agentSession, prAlias);
 }

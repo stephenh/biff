@@ -2,15 +2,18 @@ import type { Database } from "bun:sqlite";
 import type { ReviewId } from "../../shared/reviews/reviews";
 
 /** The current review for a working copy and bookmark, or undefined before the first snapshot. */
-export function queryLocalReviewId(
+export function queryLocalReview(
   db: Database,
   workingCopyBookmark: string,
-): ReviewId | undefined {
-  return db
-    .query<{ review_id: ReviewId }, [string]>(
-      "SELECT review_id FROM local_reviews WHERE working_copy_bookmark=?",
-    )
-    .get(workingCopyBookmark)?.review_id;
+): { id: ReviewId; closed: number } | undefined {
+  return (
+    db
+      .query<{ id: ReviewId; closed: number }, [string]>(
+        `SELECT r.id,r.closed FROM local_reviews l JOIN reviews r ON r.id=l.review_id
+       WHERE l.working_copy_bookmark=?`,
+      )
+      .get(workingCopyBookmark) ?? undefined
+  );
 }
 
 /** Point the bookmark at its new review. */

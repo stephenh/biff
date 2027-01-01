@@ -2,8 +2,7 @@ import type { Storage } from "../database/storage";
 import type { GitHubClient } from "../github/githubClient";
 import type { WorkingCopies } from "../workingCopies/workingCopies";
 import type { LocalSnapshot } from "../../shared/workingCopies/workingCopies";
-import { findOrCreateLocalReview } from "./localReviews";
-import { closeReview } from "./reviews";
+import { findOrCreateLocalReview, restartLocalReview } from "./localReviews";
 import { parsePatchHunks, recordLatestHunks } from "./logicalHunks";
 import { beginHunkGeneration } from "./hunkGenerations";
 import { parsePrAlias } from "../../shared/reviews/reviewAliases";
@@ -26,13 +25,15 @@ export async function prepareLocalReview(
 ): Promise<LocalSnapshot> {
   if (snapshot.changes !== "all") return snapshot;
   let identity = await findOrCreateLocalReview(storage, snapshot);
-  const token = beginHunkGeneration(storage, identity.id, "local");
+  let token = beginHunkGeneration(storage, identity.id, "local");
   if (identity.pr) {
     const { repo, number } = parsePrAlias(identity.pr);
     const pr = await github.pullRequest(repo, number);
     if (pr.state === "closed") {
-      await closeReview(storage, identity.id);
-      identity = await findOrCreateLocalReview(storage, snapshot);
+      const replacement = await restartLocalReview(storage, snapshot, token);
+      identity = replacement.identity;
+      if (!replacement.token) return { ...snapshot, identity, reviewKey: identity.id };
+      token = replacement.token;
     } else if (workingCopies && snapshot.tip) {
       // The target tip may not exist locally; use the GitHub fork rather than a stale local bookmark.
       const base = await github.mergeBase(repo, pr.base.sha, pr.head.sha);

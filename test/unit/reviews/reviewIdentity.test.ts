@@ -1,9 +1,11 @@
 import { reviewIdFor } from "../../support/reviewIds";
 import { commitAt, FakeGitHub } from "../../fakes/FakeGitHub";
 import { findOrCreateLocalReview } from "../../../src/server/reviews/localReviews";
+import { prepareLocalReview } from "../../../src/server/reviews/prepareLocalReview";
 import { recordPullRequest, findOrCreateReview } from "../../../src/server/reviews/reviews";
 import { commentReadsByAlias } from "../../../src/server/reviews/reviewCommentReads";
 import { queryReviewMetadata } from "../../../src/server/stores/reviewStore";
+import { queryLogicalHunks } from "../../../src/server/stores/logicalHunkStore";
 import { hunkApprovals } from "../../../src/server/reviews/logicalHunks";
 import { reviewReconciliation } from "../../../src/server/reviews/reconciliationJobs";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -207,6 +209,155 @@ describe("reviewIdentity", () => {
 
     // Then it starts with fresh progress rather than inheriting the completed review
     expect(await caller().review.approvals({ review: localRef(next) })).toEqual([]);
+  });
+
+  test("the reader can mark a hunk seen on the first local load after the PR closes", async () => {
+    // Given a bookmark linked to a PR that just closed
+    const previous = await local();
+    const head = previous.selected.commit_id;
+    await recordPullRequest(storage, "example/project/12", [head], false, head);
+    state = "closed";
+    // When the reader opens the bookmark again
+    const next = await local();
+    const [identity] = await identifyHunks(parsePatch(next.patch));
+    // Then the new review already knows the visible hunk
+    expect(next.reviewKey).not.toBe(previous.reviewKey);
+    const seen = await caller().review.seeHunk({
+      review: localRef(next),
+      identity,
+      head: next.selected.commit_id,
+      base: next.base?.commit_id ?? "",
+    });
+    expect(seen.seenAt).toBeDefined();
+  });
+
+  test("the first read after a PR closes gets an open review even if a newer read fails", async () => {
+    // Given two reads waiting for GitHub to report the closure
+    const reads = await overlappingReads();
+    // When the first succeeds and the second fails
+    reads.first.resolve();
+    const replacement = await reads.older;
+    reads.second.reject(new Error("GitHub unavailable"));
+    await expect(reads.newer).rejects.toThrow("GitHub unavailable");
+    // Then the first read can mark its hunk seen on a new, open review
+    expect(replacement.reviewKey).not.toBe(reads.original.reviewKey);
+    expect(replacement.identity?.closed).toBe(false);
+    const [identity] = await identifyHunks(parsePatch(replacement.patch));
+    const seen = await caller().review.seeHunk({
+      review: localRef(replacement),
+      identity,
+      head: replacement.selected.commit_id,
+      base: replacement.base?.commit_id ?? "",
+    });
+    expect(seen.seenAt).toBeDefined();
+  });
+
+  test("the newer comparison wins when overlapping reads both see that a PR closed", async () => {
+    // Given two reads of different edits waiting for GitHub to report the closure
+    const reads = await overlappingReads();
+    // When the older read opens the replacement and the newer one finishes next
+    reads.first.resolve();
+    const older = await reads.older;
+    reads.second.resolve();
+    const newer = await reads.newer;
+    // Then both use the same replacement and it shows the newer edit
+    expect(older.reviewKey).not.toBe(reads.original.reviewKey);
+    expect(newer.reviewKey).toBe(older.reviewKey);
+    expect(localHeads(newer)).toEqual([newer.selected.commit_id]);
+  });
+
+  test("an older read cannot overwrite the newer read's replacement", async () => {
+    // Given the newer read opened the replacement first
+    const reads = await overlappingReads();
+    reads.second.resolve();
+    const newer = await reads.newer;
+    // When the older read also learns that the PR closed
+    reads.first.resolve();
+    const older = await reads.older;
+    // Then it returns the replacement and leaves the newer comparison intact
+    expect(older.reviewKey).toBe(newer.reviewKey);
+    expect(localHeads(newer)).toEqual([newer.selected.commit_id]);
+  });
+
+  test("a direct read of the replacement takes priority over pending PR reads", async () => {
+    // Given the first response opened a replacement while the second read still waits for GitHub
+    const reads = await overlappingReads();
+    reads.first.resolve();
+    await reads.older;
+    // And the reader has already opened another edit on the replacement
+    await writeFile(`${directory}/file.ts`, "latest();\n");
+    const latest = await local();
+    // When the pending PR read finally completes
+    reads.second.resolve();
+    await reads.newer;
+    // Then the replacement still shows the latest edit
+    expect(localHeads(latest)).toEqual([latest.selected.commit_id]);
+  });
+
+  /** Return the commit of each hunk still present in the latest local comparison. */
+  function localHeads(snapshot: LocalSnapshot) {
+    const hunks = queryLogicalHunks(
+      storage.db,
+      reviewIdFor(storage, `jj/${id}/${snapshot.reviewKey}`),
+    );
+    return hunks.flatMap((hunk) => hunk.local_head ?? []);
+  }
+
+  /** Start two reads of different edits on the same linked review and pause both at GitHub. */
+  async function overlappingReads() {
+    const original = await local();
+    const head = original.selected.commit_id;
+    await recordPullRequest(storage, "example/project/12", [head], false, head);
+    state = "closed";
+    syncGitHub();
+    await writeFile(`${directory}/file.ts`, "newer();\n");
+    const edited = await workingCopies.bookmarkSnapshot(id, "feature");
+
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    const pending = [first, second];
+    const started = Promise.withResolvers<void>();
+    const pullRequest = github.pullRequest.bind(github);
+    github.pullRequest = async (repo, number) => {
+      const read = pending.shift()!;
+      if (read === second) started.resolve();
+      await read.promise;
+      return pullRequest(repo, number);
+    };
+    const older = prepareLocalReview(storage, original, github);
+    const newer = prepareLocalReview(storage, edited, github);
+    await started.promise;
+    return { original, first, second, older, newer };
+  }
+
+  test("a delayed local read cannot record an older comparison after the PR closes", async () => {
+    // Given a local read waiting for GitHub to report the closure
+    const previous = await local();
+    const head = previous.selected.commit_id;
+    await recordPullRequest(storage, "example/project/12", [head], false, head);
+    state = "closed";
+    syncGitHub();
+    const held = github.hold("pullRequest");
+    const delayed = prepareLocalReview(storage, previous, services.github);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    // And Biff learns of the closure elsewhere before the reader opens a newer edit
+    await recordPullRequest(storage, "example/project/12", [head], true, head);
+    await writeFile(`${directory}/file.ts`, "newer();\n");
+    const next = await local();
+    // When GitHub finally answers the first read
+    held.release();
+    const stale = await delayed;
+    // Then the delayed read finds the new review without adding its old comparison
+    expect(stale.reviewKey).toBe(next.reviewKey);
+    const [identity] = await identifyHunks(parsePatch(previous.patch));
+    await expect(
+      caller().review.seeHunk({
+        review: localRef(next),
+        identity,
+        head,
+        base: previous.base?.commit_id ?? "",
+      }),
+    ).rejects.toThrow("This hunk is not in the captured comparison");
   });
 
   test("starting a new review keeps the previous PR's records intact", async () => {

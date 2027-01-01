@@ -7,8 +7,6 @@ import {
   insertReview,
   updateReviewPrState,
   queryReviewByAlias,
-  updateReviewClosed,
-  queryReviewById,
   type StoredReview,
 } from "../stores/reviewStore";
 import { insertReviewAlias, insertReviewAliasIfMissing } from "../stores/reviewAliasStore";
@@ -80,39 +78,21 @@ export function storePullRequest(
 }
 
 /**
- * Record an agent session's commit on its review, and return the review's ID.
- *
- * A session on a single commit gets a new review. A session on a PR passes the PR's review as `id`,
- * and a refreshed session passes its existing review. Naming it like any local review lets the
- * browser show its discussion, and recording the commit lets comments on it pass
- * `requireReviewSnapshot`.
+ * Record the commit and checkout alias in the session's transaction.
+ * When the caller omits `review`, start a review for the standalone commit.
  */
-export function commitReview(
-  storage: Storage,
+export function storeSessionCommit(
+  db: Database,
   workingCopy: string,
   commitId: string,
-  id: ReviewId = newReviewId(),
-): Promise<ReviewId> {
-  return storage.serialize("review", async () =>
-    storage.db.transaction(() => {
-      const db = storage.db;
-      const alias = reviewAlias({ workingCopy, id });
-      const existing = queryReviewById(db, id);
-      // A PR's review can exist without an alias for this working copy, so add only the alias.
-      if (existing) insertReviewAliasIfMissing(db, alias, id);
-      // If Biff merged the PR review while the session waited, its alias now names the local review.
-      const review = existing ?? insertReviewIfMissing(db, alias, id);
-      upsertReviewCommits(db, review.id, "commit_position", [commitId]);
-      return review.id;
-    })(),
-  );
-}
-
-/** End a closed PR's review. The aliases of its old bookmark snapshots stay as they are. */
-export function closeReview(storage: Storage, reviewId: ReviewId): Promise<void> {
-  return storage.serialize("review", async () =>
-    storage.db.transaction(() => updateReviewClosed(storage.db, reviewId))(),
-  );
+  review?: StoredReview,
+): ReviewId {
+  const id = review?.id ?? newReviewId();
+  const alias = reviewAlias({ workingCopy, id });
+  if (review) insertReviewAliasIfMissing(db, alias, id);
+  else insertReviewIfMissing(db, alias, id);
+  upsertReviewCommits(db, id, "commit_position", [commitId]);
+  return id;
 }
 
 /** Reject a comment anchored to a commit this review has never recorded in a snapshot. */
