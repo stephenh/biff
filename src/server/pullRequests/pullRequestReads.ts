@@ -23,10 +23,6 @@ export interface CachedPrReads {
 }
 type Resource = keyof CachedPrReads;
 type Snapshot = CachedPrReads[Resource];
-/** How old a saved read may get while its PR is on screen. */
-const interval = 60_000;
-/** How long to wait after a failed refresh before the next automatic one. */
-const failureCooldown = 120_000;
 
 /**
  * Answer the PR page's reads from SQLite at once, and ask `PullRequestSync` for a refresh when they're old.
@@ -36,7 +32,6 @@ export class PullRequestReads {
     private storage: Storage,
     private viewer: string,
     private sync: PullRequestSync,
-    private now: () => number = Date.now,
   ) {}
 
   /**
@@ -79,13 +74,12 @@ export class PullRequestReads {
     }
     if (resource === "conversation" && row?.conversation_refreshed_at_ms)
       data = readConversation(this.storage, alias, viewer, sameViewer);
-    const due = updatedAt === undefined || updatedAt === null || this.now() - updatedAt >= interval;
-    const failure = this.sync.refreshState(repo, number).failure;
-    const coolingDown = failure && this.now() - failure.at < failureCooldown;
-    if (force || (due && !coolingDown)) void this.sync.refresh(repo, number, force);
+    if (force) void this.sync.refresh(repo, number, true);
+    else this.sync.refreshIfStale(repo, number, updatedAt);
+    const { refreshing, failure } = this.sync.refreshState(repo, number);
     const sync: RefreshState = {
       updatedAt: updatedAt ?? null,
-      refreshing: this.sync.refreshState(repo, number).refreshing,
+      refreshing,
       ...(failure ? { error: failure.error } : {}),
     };
     // The branches above choose the snapshot by `resource`, which TypeScript cannot follow through `R`.

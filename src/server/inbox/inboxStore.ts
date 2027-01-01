@@ -84,15 +84,6 @@ export function upsertQueueError(db: Database, tab: InboxTab, error: string): vo
   ).run(tab, error);
 }
 
-/** Drop automatically archived PRs from a tab's queue. */
-export function deleteAutoArchived(db: Database, tab: InboxTab): void {
-  db.query(`DELETE FROM inbox_queue_prs
-        WHERE queue_id=(SELECT id FROM inbox_queues WHERE queue_view=?)
-          AND pr_id IN (SELECT id FROM inbox_tracked_prs WHERE auto_archived_at_ms IS NOT NULL)`).run(
-    tab,
-  );
-}
-
 /** The repository filter a tab remembers, or undefined before one is chosen. */
 export function queryInboxRepository(db: Database, tab: InboxTab): string | undefined {
   return (
@@ -127,30 +118,31 @@ export function queryTrackedPr(db: Database, id: string): TrackedPR | undefined 
  * A tab's remembered PRs with their GitHub state, least recently checked first. A PR never
  * checked comes first of all.
  *
- * A PR whose state Biff hasn't saved yet counts as open, so the next refresh reads it.
+ * A PR whose state Biff hasn't saved yet counts as open, so the next refresh reads it. `closed_at_ms` is
+ * null while the PR is open.
  */
 export function queryTrackedPrsByCheck(
   db: Database,
   tab: InboxTab,
-): { id: string; state: TrackedPullRequest["state"]; checked_at_ms: number | null }[] {
+): {
+  id: string;
+  state: TrackedPullRequest["state"];
+  closed_at_ms: number | null;
+  checked_at_ms: number | null;
+}[] {
   return db
     .query<
-      { id: string; state: TrackedPullRequest["state"]; checked_at_ms: number | null },
+      {
+        id: string;
+        state: TrackedPullRequest["state"];
+        closed_at_ms: number | null;
+        checked_at_ms: number | null;
+      },
       [string]
-    >(`SELECT t.id,coalesce(p.state,'OPEN') AS state,t.checked_at_ms
+    >(`SELECT t.id,coalesce(p.state,'OPEN') AS state,p.closed_at_ms,t.checked_at_ms
       FROM inbox_tracked_prs t LEFT JOIN prs p ON p.id=t.id
       WHERE t.view=? ORDER BY coalesce(t.checked_at_ms,0),t.id`)
     .all(tab);
-}
-
-/** A tab's remembered PRs that aren't automatically archived. */
-export function queryUnarchivedTrackedIds(db: Database, tab: InboxTab): string[] {
-  return db
-    .query<{ id: string }, [string]>(
-      "SELECT id FROM inbox_tracked_prs WHERE view=? AND auto_archived_at_ms IS NULL",
-    )
-    .all(tab)
-    .map((row) => row.id);
 }
 
 /** Remember a PR in a tab, and when Biff last read it from GitHub. */

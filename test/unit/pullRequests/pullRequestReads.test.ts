@@ -35,7 +35,7 @@ describe("pullRequestReads", () => {
   /** Open the PR cache and its sync for this viewer using the test clock. */
   function openReads(viewer = "me", threadSync = idleThreadSync): PullRequestReads {
     sync = new PullRequestSync(storage, viewer, source, threadSync, () => now);
-    return new PullRequestReads(storage, viewer, sync, () => now);
+    return new PullRequestReads(storage, viewer, sync);
   }
 
   beforeEach(() => {
@@ -591,6 +591,7 @@ function fixture() {
     trackedPullRequests: async () => [],
     reviewThreads: async () => [],
     verifiedPrDiff: async () => ({ patch: "", commits: [] }),
+    searchPullRequests: async () => [],
     pullRequest: async (): Promise<PullRequest> => ({
       number: 1,
       title: "A saved PR",
