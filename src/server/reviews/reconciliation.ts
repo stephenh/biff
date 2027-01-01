@@ -7,7 +7,7 @@ import { hunkLineCounts, renderPatch, type HunkText } from "../../shared/diffs/h
 import { importSourceMayHelp, findImportGroups } from "../../shared/diffs/importGroups";
 import { isAutoReviewedFile, isReviewableTextHunk } from "../../shared/reviews/logicalHunks";
 import type { PullRequestDiff } from "../../shared/prs/prs";
-import type { GitHubClient } from "../github/githubClient";
+import type { GitHubClient, GitHubPatch } from "../github/githubClient";
 import type { ReconciliationReporter } from "./reconciliationJobs";
 import {
   queryNeedsHunkHistory,
@@ -29,7 +29,7 @@ export async function recordPrHunks(
   github: Pick<GitHubClient, "pullRequest" | "comparison" | "contents">,
   pr: string,
   viewer: string,
-  review: Pick<PullRequestDiff, "pr" | "patch" | "commit">,
+  review: Pick<PullRequestDiff, "pr" | "commit"> & GitHubPatch,
   token: HunkGeneration,
   reporter?: ReconciliationReporter,
 ): Promise<boolean> {
@@ -73,14 +73,14 @@ export function needsPrHunks(
 export async function classifyPrHunks(
   github: Pick<GitHubClient, "comparison" | "contents">,
   pr: string,
-  review: Pick<PullRequestDiff, "pr" | "patch">,
+  review: Pick<PullRequestDiff, "pr"> & GitHubPatch,
   reporter?: ReconciliationReporter,
 ): Promise<LatestHunk[] | undefined> {
   const head = review.pr.head.sha;
   const base = review.pr.base.sha;
   const units = await identifyPatchUnits(review.patch, head);
   const { files, hunks, metadata, texts } = units;
-  if (review.pr.changed_files === undefined || files.length !== review.pr.changed_files) return;
+  if (review.files !== review.pr.changed_files) return;
   const { repo } = parsePrAlias(pr);
   const groupsByFile: ReturnType<typeof findImportGroups>[] = [];
   // The reader never reviews an auto-reviewed file's hunks, so its imports don't matter. I.e. 314 of

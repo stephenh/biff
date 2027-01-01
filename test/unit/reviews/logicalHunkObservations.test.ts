@@ -19,6 +19,7 @@ import { captureHunkTexts, renderHunkTexts } from "../../../src/shared/diffs/hun
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { createCaller } from "../../../src/server/trpc/router";
 import { testServices } from "../../support/testServices";
+import { gitHubPatch } from "../../../src/server/github/githubClient";
 
 describe("logicalHunkObservations", () => {
   let storage: Storage;
@@ -83,7 +84,7 @@ describe("logicalHunkObservations", () => {
       github,
       reviewScope,
       "me",
-      review,
+      { ...review, ...gitHubPatch(review.patch) },
       beginHunkGeneration(storage, reviewIdFor(storage, reviewScope), "pr"),
     );
   }

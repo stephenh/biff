@@ -47,6 +47,19 @@ describe("prDiff", () => {
     expect(diff.commits).toEqual([commitAt(first)]);
   });
 
+  test("a PR is saved when one of its files only changes whitespace", async () => {
+    // Given a PR that edits `a.txt`, and only indents `b.txt`
+    const { caller, github, services } = testContext();
+    const patch = gitPatch("a.txt", "old\n", "new\n") + gitPatch("b.txt", "line\n", "  line\n");
+    github.open(alias, { head: first, base, changedFiles: 2, patch });
+    await services.inbox.track(pr.repo, pr.number);
+    // When the reader opens the PR
+    const diff = await caller.pr.openDiff({ pr });
+    // Then it comes from SQLite, without the indented file
+    expect(diff.reconciliation).toBeUndefined();
+    expect((await hunksOf(diff.patch)).map((hunk) => hunk.path)).toEqual(["a.txt"]);
+  });
+
   test("a PR whose files aren't in path order is saved", async () => {
     // Given a PR whose diff lists `z.txt` before `a.txt`
     const { caller, github, services } = testContext();

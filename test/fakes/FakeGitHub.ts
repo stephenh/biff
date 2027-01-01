@@ -8,11 +8,13 @@ import {
   withMarker,
 } from "../../src/server/github/publicationMarkers";
 import {
+  gitHubPatch,
   overviewAndStatus,
   type CommentKind,
   type Comparison,
   type DiffContents,
   type GitHubClient,
+  type GitHubPatch,
   type GitHubThread,
   type InlinePendingComment,
   type ThreadResolution,
@@ -353,17 +355,21 @@ export class FakeGitHub implements GitHubClient {
   }
 
   /** The PR, its commits, and the whole diff or one commit's diff. */
-  async pullRequestDiff(repo: string, number: number, commit: string): Promise<PullRequestDiff> {
+  async pullRequestDiff(
+    repo: string,
+    number: number,
+    commit: string,
+  ): Promise<PullRequestDiff & GitHubPatch> {
     const overview = await this.pullRequest(repo, number);
     const pr = this.find(prAlias(repo, number));
     if (commit !== "all" && !pr.commits.some((entry) => entry.sha === commit))
       throw new Error("That commit is not in this PR. Refresh the commit list.");
     const patch = commit === "all" ? currentDiff(pr) : (pr.commitPatches[commit] ?? "");
-    return { pr: overview, commits: structuredClone(pr.commits), patch, commit };
+    return { pr: overview, commits: structuredClone(pr.commits), ...gitHubPatch(patch), commit };
   }
 
   /** The diff between two commits: one of a PR's `comparisons`, or its current diff. */
-  async patch(repo: string, base: string, head: string): Promise<string> {
+  async patch(repo: string, base: string, head: string): Promise<GitHubPatch> {
     const prs = this.pullRequests.filter(
       (entry) => entry.summary.repository.nameWithOwner.toLowerCase() === repo.toLowerCase(),
     );
@@ -372,7 +378,7 @@ export class FakeGitHub implements GitHubClient {
       prs.find((pr) => pr.base === base && pr.activity.head === head)?.patch;
     if (diff === undefined)
       throw new Error(`Read GitHub compare ${base}...${head}: gh: Not Found (HTTP 404)`);
-    return diff;
+    return gitHubPatch(diff);
   }
 
   /** The PR's diff at `head`, which fails if the PR has moved on, as `GhClient.verifiedPrDiff` does. */

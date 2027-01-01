@@ -22,7 +22,7 @@ import type {
 } from "../../shared/reviews/pendingReviews";
 import type { PullRequest, PullRequestDiff } from "../../shared/prs/prs";
 import type { ReviewLine, ReviewThread } from "../../shared/reviews/reviewThreads";
-import type { GitHubClient } from "../github/githubClient";
+import type { GitHubClient, GitHubPatch } from "../github/githubClient";
 import type { Storage } from "../database/storage";
 import { storeOverview } from "../prs/prs";
 import { queryPullRequestOverview } from "../stores/prStore";
@@ -143,7 +143,7 @@ export class ThreadSync {
   refresh(
     repo: string,
     number: number,
-    review?: PullRequestDiff,
+    review?: PullRequestDiff & GitHubPatch,
     known?: PullRequest,
   ): Promise<void> {
     const alias = prAlias(repo, number);
@@ -307,7 +307,7 @@ export class ThreadSync {
   private async sync(
     repo: string,
     number: number,
-    supplied?: PullRequestDiff,
+    supplied?: PullRequestDiff & GitHubPatch,
     attempt = 0,
     known?: PullRequest,
   ): Promise<void> {
@@ -339,8 +339,8 @@ export class ThreadSync {
           queryPullRequestOverview(this.storage.db, alias)?.savedCommits))
     )
       return;
-    const patch = supplied?.patch ?? (await this.github.patch(repo, pr.base.sha, pr.head.sha));
-    const current = await commentHunks(patch);
+    const diff = supplied ?? (await this.github.patch(repo, pr.base.sha, pr.head.sha));
+    const current = await commentHunks(diff.patch);
 
     // Do all the slow reads before the check below. Classifying can download many files' sources, and an old
     // thread can need the diff it was written on.
@@ -349,7 +349,7 @@ export class ThreadSync {
       (!review || needsPrHunks(this.storage, review.id, pr.head.sha, pr.base.sha));
     const commits = supplied?.commits ?? (await this.github.commits(repo, number));
     const latestHunks = needsHunks
-      ? await classifyPrHunks(this.github, alias, { pr, patch })
+      ? await classifyPrHunks(this.github, alias, { pr, patch: diff.patch, files: diff.files })
       : undefined;
     // Several imported GitHub threads can come from the same commit, so read each diff once.
     const originals = new Map<string, Promise<CommentHunks>>();
@@ -464,7 +464,7 @@ export class ThreadSync {
   async hunks(repo: string, number: number, base: string, head: string): Promise<CommentHunks> {
     const review = queryReviewByAlias(this.storage.db, prAlias(repo, number));
     const saved = review && readSavedPatch(this.storage, review.id, head, base);
-    return commentHunks(saved?.patch ?? (await this.github.patch(repo, base, head)));
+    return commentHunks((saved ?? (await this.github.patch(repo, base, head))).patch);
   }
 }
 

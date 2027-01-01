@@ -12,7 +12,6 @@ import type { PendingComment, ReviewSubmission } from "../../shared/reviews/pend
 import type { RunCommand } from "../daemon/commands";
 import { hideWhitespace } from "../../shared/diffs/hideWhitespace";
 import type { InboxTab, PullRequestRead, TrackedPullRequest } from "../../shared/prs/inbox/inbox";
-import { parsePatchFiles } from "@pierre/diffs";
 import { prAlias } from "../../shared/reviews/reviewAliases";
 import { GhCommand } from "./ghCommand";
 import {
@@ -113,8 +112,12 @@ export interface GitHubClient {
   inlineComments(repo: string, number: number): Promise<GitHubComment[]>;
   reviewThreads(repo: string, number: number): Promise<GitHubThread[]>;
   // Diffs and commits
-  pullRequestDiff(repo: string, number: number, commit: string): Promise<PullRequestDiff>;
-  patch(repo: string, base: string, head: string): Promise<string>;
+  pullRequestDiff(
+    repo: string,
+    number: number,
+    commit: string,
+  ): Promise<PullRequestDiff & GitHubPatch>;
+  patch(repo: string, base: string, head: string): Promise<GitHubPatch>;
   commits(repo: string, number: number): Promise<Commit[]>;
   verifiedPrDiff(
     repo: string,
@@ -394,15 +397,12 @@ export class GhClient implements GitHubClient {
       "-H",
       "Accept: application/vnd.github.diff",
     ]);
-    const files = raw.trim()
-      ? parsePatchFiles(raw, undefined, true).flatMap((entry) => entry.files)
-      : [];
-    if (pr.changed_files === undefined || files.length !== pr.changed_files)
-      throw new Error("Incomplete diff; follow-ups were retained");
+    const { patch, files } = gitHubPatch(raw);
+    if (files !== pr.changed_files) throw new Error("Incomplete diff; follow-ups were retained");
     const commits = await this.commits(repo, number);
     if ((await this.pullRequest(repo, number)).head.sha !== head)
       throw new Error("PR changed while refreshing follow-ups; retrying on the next refresh");
-    return { patch: hideWhitespace(raw), commits: commits.map((commit) => commit.sha) };
+    return { patch, commits: commits.map((commit) => commit.sha) };
   }
 
   /** Every user GitHub suggests for @-mentions in a repository, across all pages. */
@@ -464,7 +464,11 @@ export class GhClient implements GitHubClient {
    * The full diff compares the exact base and head SHAs from the PR read. So a push meanwhile can't
    * give line comments the coordinates of a different diff.
    */
-  async pullRequestDiff(repo: string, number: number, commit: string): Promise<PullRequestDiff> {
+  async pullRequestDiff(
+    repo: string,
+    number: number,
+    commit: string,
+  ): Promise<PullRequestDiff & GitHubPatch> {
     const [pr, commits] = await Promise.all([
       this.pullRequest(repo, number),
       this.commits(repo, number),
@@ -482,7 +486,7 @@ export class GhClient implements GitHubClient {
       "-H",
       "Accept: application/vnd.github.diff",
     ]);
-    return { pr, commits, patch: hideWhitespace(patch), commit };
+    return { pr, commits, ...gitHubPatch(patch), commit };
   }
 
   /** The PR's commits, oldest first. */
@@ -491,10 +495,10 @@ export class GhClient implements GitHubClient {
   }
 
   /** Fetch immutable full-PR comparisons for hunk anchors without re-reading mutable metadata. */
-  async patch(repo: string, base: string, head: string): Promise<string> {
+  async patch(repo: string, base: string, head: string): Promise<GitHubPatch> {
     if (!/^[a-f0-9]{40}$/.test(base) || !/^[a-f0-9]{40}$/.test(head))
       throw new Error("Invalid comparison");
-    return hideWhitespace(
+    return gitHubPatch(
       await this.gh.read([
         "gh",
         "api",
@@ -1011,6 +1015,21 @@ export async function githubAttachment(
       "X-Content-Type-Options": "nosniff",
     },
   });
+}
+
+/** A diff from GitHub, without its whitespace-only changes. */
+export interface GitHubPatch {
+  patch: string;
+  /**
+   * How many files GitHub's diff has. `patch` can have fewer, because Biff drops a file whose only
+   * changes are whitespace. So compare this with the PR's `changed_files` to find a truncated diff.
+   */
+  files: number;
+}
+
+/** Hide the whitespace-only changes in GitHub's diff, and count its files before that. */
+export function gitHubPatch(raw: string): GitHubPatch {
+  return { patch: hideWhitespace(raw), files: raw.match(/^diff --git /gm)?.length ?? 0 };
 }
 
 /** The old and new files behind one file of a diff, by name. */

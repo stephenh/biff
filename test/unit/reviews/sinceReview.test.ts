@@ -19,6 +19,7 @@ import { FakeGitHub } from "../../fakes/FakeGitHub";
 import type { PullRequestDiff } from "../../../src/shared/prs/prs";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
+import { gitHubPatch } from "../../../src/server/github/githubClient";
 
 describe("sinceReview", () => {
   let storage: Storage;
@@ -87,7 +88,7 @@ describe("sinceReview", () => {
       github,
       scope,
       "me",
-      current,
+      { ...current, ...gitHubPatch(current.patch) },
       beginHunkGeneration(storage, reviewIdFor(storage, scope), "pr"),
     );
   }

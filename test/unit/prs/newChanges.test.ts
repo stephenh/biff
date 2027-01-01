@@ -19,6 +19,7 @@ import { followUpHunk } from "../../../src/server/reviews/followUps";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { parsePatch } from "../../../src/client/viewer/patches";
 import { openInbox } from "../../support/openInbox";
+import { gitHubPatch } from "../../../src/server/github/githubClient";
 
 describe("newChanges", () => {
   let storage: Storage;
@@ -113,7 +114,7 @@ describe("newChanges", () => {
       remote,
       id,
       "me",
-      current,
+      { ...current, ...gitHubPatch(current.patch) },
       beginHunkGeneration(storage, reviewIdFor(storage, id), "pr"),
     );
   }

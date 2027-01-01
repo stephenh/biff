@@ -13,6 +13,7 @@ import { queryReviewByAlias } from "../stores/reviewStore";
 import { recordPullRequest } from "../reviews/reviews";
 import { storeOverview } from "./prs";
 import type { Services } from "../daemon/services";
+import type { GitHubPatch } from "../github/githubClient";
 import { readSinceReview } from "../reviews/sinceReview";
 import type { PullRequestDiff } from "../../shared/prs/prs";
 import type { PullRequestRef, ReviewId } from "../../shared/reviews/reviews";
@@ -37,8 +38,12 @@ export async function openDiff(
   const all = !commit || commit === "all";
   const saved = all ? readSavedDiff(services.storage, alias) : undefined;
 
+  const live = saved
+    ? undefined
+    : await services.github.pullRequestDiff(repo, number, commit || "all");
+  const diff = (saved ?? live)!;
+
   // Recording the commits and head links a local review when its bookmark points to the PR head.
-  const diff = saved ?? (await services.github.pullRequestDiff(repo, number, commit || "all"));
   await recordPullRequest(
     services.storage,
     alias,
@@ -47,7 +52,7 @@ export async function openDiff(
     diff.pr.head.sha,
   );
   if (saved) forgetFailedReconciliation(services.storage, alias);
-  if (saved || diff.commit !== "all") return diff;
+  if (!live || live.commit !== "all") return diff;
   // `readSavedDiff` needs the commits too. Save them here, because the job saves only the hunks when
   // the threads are already at this comparison.
   await services.storage.serialize("review", async () =>
@@ -65,11 +70,11 @@ export async function openDiff(
     { head: diff.pr.head.sha, base: diff.pr.base.sha },
     files,
     async (reporter) => {
-      await services.threadSync.refresh(repo, number, diff);
+      await services.threadSync.refresh(repo, number, live);
       // Saved-state reads wait only for threads to move to this comparison, not for
       // classification, which can download sources for seconds.
       reporter.sharedReady();
-      await recordComparison(services, alias, diff, reporter);
+      await recordComparison(services, alias, live, reporter);
     },
   );
   // The job finds the imports too late for this view, where folding them would move the code that
@@ -134,7 +139,7 @@ export async function sinceReview(
 async function recordComparison(
   services: Services,
   alias: string,
-  review: PullRequestDiff,
+  review: PullRequestDiff & GitHubPatch,
   reporter: ReconciliationReporter,
 ): Promise<void> {
   const storage = services.storage;
