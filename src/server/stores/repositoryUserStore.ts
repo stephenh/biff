@@ -21,7 +21,11 @@ export function queryRepositoryUsers(
   return { updatedAt: row.users_fetched_at_ms, users: queryUsers(db, repo) };
 }
 
-/** Upsert the listed users and delete anyone GitHub omitted from the complete list. */
+/**
+ * Upsert the listed users and delete anyone GitHub omitted from the complete list.
+ * Call this in the same transaction as upsertRepositoryUsersFetchedAt so a failed write
+ * can't leave a partial list that searches will trust for a week.
+ */
 export function storeRepositoryUsers(db: Database, repo: string, users: MentionUser[]): void {
   // Update users who are still listed in place, so their row IDs stay the same across refreshes.
   const save = db.query(`INSERT INTO repository_users (repository_id, login, name) VALUES (?, ?, ?)

@@ -39,11 +39,7 @@ import {
   updateConversationViewer,
   updateConversationRefreshedAt,
 } from "../stores/prStore";
-import {
-  updateMissingReviewsDeleted,
-  queryReviewChangedSince,
-  upsertReview,
-} from "../stores/prReviewStore";
+import { importReviews } from "./prReviews";
 import { storeSummary } from "./prs";
 
 /**
@@ -68,20 +64,15 @@ export function importConversation(
       if (!importComment(db, pr, comment, "issue_comment", startedAt)) skipped = true;
     for (const comment of conversation.inline)
       if (!importComment(db, pr, comment, "inline_comment", startedAt)) skipped = true;
-    for (const review of conversation.reviews)
-      if (!importReview(db, pr, review, startedAt)) skipped = true;
     const keys = new Set([
       ...conversation.comments.map((comment) => `general:${comment.id}`),
       ...conversation.inline.map((comment) => `inline:${comment.id}`),
-      ...conversation.reviews.map((review) => `review:${review.id}`),
     ]);
-    // Mark remote comments and reviews that this complete import didn't return as deleted.
-    // Local drafts and history remain stored. Both run even when the first skips a row.
+    // Both imports must finish even when one skips a row.
     const at = new Date().toISOString();
     const messagesComplete = updateMissingMessagesDeleted(db, pr, keys, startedAt, at);
-    const reviewsComplete = updateMissingReviewsDeleted(db, pr, keys, startedAt, at);
-    if (!messagesComplete || !reviewsComplete) skipped = true;
-    return !skipped;
+    const reviewsComplete = importReviews(db, pr, conversation.reviews, startedAt, at);
+    return !skipped && messagesComplete && reviewsComplete;
   })();
 }
 
@@ -125,11 +116,6 @@ export function saveCommentReceipt(
   writeComment(db, pr, comment, kind, publishedFrom, Date.now());
 }
 
-/** Record a review Biff submitted, stamped so an import that started earlier keeps it. */
-export function saveReviewReceipt(db: Database, pr: string, review: GitHubComment): void {
-  writeReview(db, pr, review, Date.now());
-}
-
 /**
  * Fetch a PR's whole conversation from GitHub, save it, and return it with Biff's attachments.
  *
@@ -171,19 +157,6 @@ export async function refreshConversation(
     conversation.inline.map(stripPublicationMarker),
   );
   return { ...conversation, inline: attached };
-}
-
-/** Import one review from GitHub, unless Biff recorded it after `startedAt`; returns whether it did. */
-function importReview(db: Database, pr: string, review: GitHubComment, startedAt: number): boolean {
-  if (queryReviewChangedSince(db, pr, review.id, startedAt)) return false;
-  writeReview(db, pr, review, null);
-  return true;
-}
-
-/** Upsert a review; `stamp` is Biff's change time, or null to keep the row's stamp. */
-function writeReview(db: Database, pr: string, review: GitHubComment, stamp: number | null) {
-  // Strip Biff's hidden publication marker, so an empty review stays empty and isn't unread.
-  upsertReview(db, pr, review, withoutPublicationMarker(review.body ?? ""), stamp);
 }
 
 /**

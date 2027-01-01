@@ -1,10 +1,12 @@
 import type { Database } from "bun:sqlite";
 import type { InboxTab } from "../../shared/inbox/inbox";
 
-/** One inbox tab's last refresh: when it finished, and the error if it failed. */
+/** Refresh history for one inbox tab. */
 export interface InboxQueueRow {
   id: number;
+  /** When Biff last saved a successful listing, or zero if every attempt failed. */
   updated_at_ms: number;
+  /** The latest attempt's error, or null after a successful refresh. */
   error: string | null;
 }
 
@@ -28,7 +30,7 @@ export function upsertInboxQueue(db: Database, tab: InboxTab, updatedAtMs: numbe
   return queue.id;
 }
 
-/** Record a failed refresh, keeping the tab's last listing. */
+/** Keep the last listing and its timestamp so a failed refresh never makes stale data look fresh. */
 export function upsertQueueError(db: Database, tab: InboxTab, error: string): void {
   db.query(
     "INSERT INTO inbox_queues(queue_view, updated_at_ms, error) VALUES (?, 0, ?) ON CONFLICT(queue_view) DO UPDATE SET error=excluded.error",

@@ -8,7 +8,7 @@ import { applyPrUserAction, type PrUserState } from "../../shared/prs/prUserStat
 import type { GitHubComment } from "../../shared/discussions/githubComments";
 import type { PullRequestSummary } from "../../shared/pullRequests/pullRequests";
 import { unreadThreadCount } from "../pullRequests/conversation";
-import { saveReviewReceipt } from "../pullRequests/conversationImport";
+import { saveReviewReceipt } from "../pullRequests/prReviews";
 import { queryReviewByAlias } from "../stores/reviewStore";
 import {
   updateConversationStale,

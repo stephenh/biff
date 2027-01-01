@@ -8,8 +8,8 @@ import { conversationEvents } from "../../../src/server/pullRequests/conversatio
 import {
   importConversation,
   saveCommentReceipt,
-  saveReviewReceipt,
 } from "../../../src/server/pullRequests/conversationImport";
+import { saveReviewReceipt } from "../../../src/server/pullRequests/prReviews";
 import type { GitHubComment } from "../../../src/shared/discussions/githubComments";
 
 describe("conversationImport", () => {

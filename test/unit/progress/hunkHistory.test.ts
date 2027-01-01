@@ -2,7 +2,7 @@ import { reviewIdFor } from "../../support/reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
 import { storeSummary } from "../../../src/server/pullRequests/prs";
-import { saveReviewReceipt } from "../../../src/server/pullRequests/conversationImport";
+import { saveReviewReceipt } from "../../../src/server/pullRequests/prReviews";
 import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
 import { mergeHunks } from "../../../src/server/reviews/reviewMerge";
 import { recordPrHunks } from "../../../src/server/progress/recordPrHunks";

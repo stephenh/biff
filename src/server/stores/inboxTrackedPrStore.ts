@@ -59,7 +59,10 @@ export function queryTrackedPrsByCheck(
     .all(tab);
 }
 
-/** Remember a PR in a tab, and when Biff last read it from GitHub. */
+/**
+ * Remember which tab first found a PR and when Biff last read it from GitHub.
+ * Later reads update only the time so another tab's refresh can't move the PR out of its original list.
+ */
 export function upsertTrackedPr(
   db: Database,
   id: string,
