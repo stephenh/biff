@@ -6,9 +6,10 @@ import {
   queryLinkCandidates,
   storeMergedReview,
 } from "../stores/reviewStore";
-import { storeMergedCommentReads } from "../stores/commentReadStore";
+import { storeMergedCommentReads } from "../stores/reviewCommentReadStore";
+import { updateMergedPendingReviewReceipts } from "../stores/pendingReviewReceiptStore";
 import { updateMergedPendingReview } from "../stores/pendingReviewStore";
-import { updateMergedThreads } from "../stores/threadStore";
+import { updateMergedThreads } from "../stores/reviewThreadStore";
 import { updateMergedActiveTime } from "../stores/activeTimeStore";
 import { storeMergedHunks } from "../stores/hunkStore";
 import { updateMergedSessions } from "../stores/agentSessionStore";
@@ -44,7 +45,10 @@ function mergeReviews(storage: Storage, from: ReviewId, to: ReviewId): void {
   const db = storage.db;
   storeMergedReview(db, from, to);
   storeMergedCommentReads(db, from, to);
+  // Only the PR page saves drafts and publication receipts, using the PR alias.
+  // Before this merge, the local review had no PR alias, so it has no draft or receipts of its own.
   updateMergedPendingReview(db, from, to);
+  updateMergedPendingReviewReceipts(db, from, to);
   // General conversations and threads imported without an anchor move too.
   updateMergedThreads(db, from, to);
   updateMergedActiveTime(db, from, to);

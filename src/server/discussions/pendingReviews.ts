@@ -5,10 +5,10 @@ import type { ReviewId } from "../../shared/reviews/reviews";
 import { threadLocation, type ReviewThread } from "../../shared/discussions/discussion";
 import { updateDiscussionVersion } from "../stores/reviewStore";
 import { DiscussionThreads, saveThreadChanges, notifyDiscussion } from "./discussionThreads";
-import { queryThreadReviewId } from "../stores/threadStore";
-import { queryAttachmentHead } from "../stores/anchorStore";
+import { queryThreadReviewId } from "../stores/reviewThreadStore";
+import { queryAttachmentHead } from "../stores/threadAttachmentHeadStore";
+import { insertPublicationReceipt } from "../stores/pendingReviewReceiptStore";
 import {
-  insertPublicationReceipt,
   updateSentSummaryCleared,
   queryPendingReview,
   upsertPendingReview,

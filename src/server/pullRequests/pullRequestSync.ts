@@ -12,7 +12,7 @@ import { forEachLimited } from "../daemon/commands";
 import type { Storage } from "../database/storage";
 import { autoReadComments } from "../discussions/commentReads";
 import { notifyDiscussion } from "../discussions/discussionThreads";
-import { queryGitHubMessageUpdatedAt } from "../stores/threadStore";
+import { queryGitHubMessageUpdatedAt } from "../stores/reviewMessageStore";
 import type { ThreadSync } from "../discussions/threadSync";
 import type { GitHubClient, GitHubThread } from "../github/githubClient";
 import {

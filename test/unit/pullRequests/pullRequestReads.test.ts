@@ -3,10 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { PullRequestReads } from "../../../src/server/pullRequests/pullRequestReads";
 import { PullRequestSync } from "../../../src/server/pullRequests/pullRequestSync";
 import { overviewAndStatus } from "../../../src/server/github/githubClient";
-import {
-  updateGitHubMessage,
-  updateGitHubResolution,
-} from "../../../src/server/stores/threadStore";
+import { updateGitHubMessage } from "../../../src/server/stores/reviewMessageStore";
+import { updateGitHubResolution } from "../../../src/server/stores/reviewThreadStore";
 import { readConversation } from "../../../src/server/pullRequests/conversation";
 import { saveCommentReceipt } from "../../../src/server/pullRequests/conversationImport";
 import { Storage } from "../../../src/server/database/storage";

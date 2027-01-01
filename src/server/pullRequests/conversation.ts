@@ -8,14 +8,14 @@ import type {
 import type { Storage } from "../database/storage";
 import { queryReviewByAlias } from "../stores/reviewStore";
 import { commentReadsByAlias } from "../discussions/commentReads";
-import { queryCommentReads } from "../stores/commentReadStore";
+import { queryCommentReads } from "../stores/reviewCommentReadStore";
 import type { ReviewId } from "../../shared/reviews/reviews";
 import {
   queryAgentMessages,
   queryGitHubMessageEvents,
   queryGitHubMessages,
-} from "../stores/threadStore";
-import { queryAttachmentsByThread } from "../stores/anchorStore";
+} from "../stores/reviewMessageStore";
+import { queryAttachmentsByThread } from "../stores/threadAttachmentStore";
 import { queryReviewComments, queryReviewEvents } from "../stores/prReviewStore";
 import { commentReadKey, relevantComments } from "../../shared/discussions/commentActivity";
 

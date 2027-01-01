@@ -4,7 +4,7 @@ import { needsPrComparison, recordLatestHunks } from "../progress/logicalHunks";
 import { beginHunkGeneration } from "../progress/hunkGenerations";
 import { queryHasHunks } from "../stores/hunkStore";
 import { queryFollowsReview } from "../stores/prUserStateStore";
-import { queryAttachmentHead, upsertAttachmentHead } from "../stores/anchorStore";
+import { queryAttachmentHead, upsertAttachmentHead } from "../stores/threadAttachmentHeadStore";
 import { queryReviewByAlias } from "../stores/reviewStore";
 import { recordPullRequest, findOrCreateReview } from "../reviews/reviews";
 import {

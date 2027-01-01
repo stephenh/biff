@@ -20,19 +20,21 @@ import { findOrCreateReview, newReviewId } from "../reviews/reviews";
 import { prAlias } from "../../shared/reviewAlias";
 import {
   updateInlineMessageClaimed,
-  insertGitHubThread,
   queryGitHubMessageStamps,
-  queryGitHubMessageThread,
   queryHasInlineMessage,
   updateMissingMessagesDeleted,
   updateGitHubContext,
   upsertGitHubMessage,
+  queryUnpublishedMessage,
+} from "../stores/reviewMessageStore";
+import {
+  insertGitHubThread,
+  queryGitHubMessageThread,
   updateGitHubThread,
   updateThreadKey,
   queryThreadWithKey,
-  queryUnpublishedMessage,
-} from "../stores/threadStore";
-import { insertGitHubAnchorIfMissing } from "../stores/anchorStore";
+} from "../stores/reviewThreadStore";
+import { insertGitHubAnchorIfMissing } from "../stores/threadAnchorStore";
 import {
   queryHasPullRequest,
   updateConversationStale,

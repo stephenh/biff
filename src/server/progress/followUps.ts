@@ -21,11 +21,11 @@ import {
   insertGitHubThread,
   queryGitHubThread,
   queryFlaggedThreads,
-  queryInlineMessageChangedAt,
   queryThreadId,
   updateThreadFollowUp,
-} from "../stores/threadStore";
-import { insertPlaceholderAnchor, queryHasAnchor } from "../stores/anchorStore";
+} from "../stores/reviewThreadStore";
+import { queryInlineMessageChangedAt } from "../stores/reviewMessageStore";
+import { insertPlaceholderAnchor, queryHasAnchor } from "../stores/threadAnchorStore";
 
 /**
  * Flags visible from one source: a local review sees `local_head` presence, and a PR sees `pr_head`.

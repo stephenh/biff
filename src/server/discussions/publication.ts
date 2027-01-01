@@ -12,7 +12,8 @@ import { writeOutcomeUnknown } from "../github/ghCommand";
 import { saveCommentReceipt } from "../pullRequests/conversationImport";
 import { findOrCreateReview } from "../reviews/reviews";
 import { prAlias } from "../../shared/reviewAlias";
-import { updateGitHubMessage, updateGitHubResolution } from "../stores/threadStore";
+import { updateGitHubMessage } from "../stores/reviewMessageStore";
+import { updateGitHubResolution } from "../stores/reviewThreadStore";
 
 const missingReceipt =
   "GitHub may already have published this comment. Retry checks for its receipt. If you confirm it is missing on GitHub, remove the draft and add it again.";

@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { ReviewIdentity, ReviewId } from "../../shared/reviews/reviews";
 import type { LocalSnapshot } from "../../shared/workingCopies/workingCopies";
 import { reviewAlias } from "../../shared/reviewAlias";
-import { queryCommentReads } from "./commentReadStore";
+import { queryCommentReads } from "./reviewCommentReadStore";
 
 export interface ReviewMetadata extends ReviewIdentity {
   id: ReviewId;

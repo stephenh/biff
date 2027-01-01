@@ -20,27 +20,26 @@ import {
   insertCommentReads,
   queryCommentReads,
   deleteCommentRead,
-} from "../stores/commentReadStore";
+} from "../stores/reviewCommentReadStore";
 import {
   queryAnchoredThreadRows,
+  updateThreadFollowUp,
+  deleteEmptyThread,
+  upsertThreadRow,
+  queryThreadResolved,
+  type ReviewThreadRow,
+} from "../stores/reviewThreadStore";
+import {
   deleteMessage,
-  storeDeletedThread,
+  storeDeletedThreadMessages,
   queryLiveMessageRows,
   queryMessageRows,
   upsertMessage,
-  upsertThreadRow,
-  queryThreadResolved,
   updateMessageDeleted,
-  type MessageRow,
-  type ThreadRow,
-} from "../stores/threadStore";
-import {
-  insertAnchor,
-  updateAnchorHunk,
-  queryAttachment,
-  queryLatestAnchor,
-  storeAttachment,
-} from "../stores/anchorStore";
+  type ReviewMessageRow,
+} from "../stores/reviewMessageStore";
+import { insertAnchor, updateAnchorHunk, queryLatestAnchor } from "../stores/threadAnchorStore";
+import { queryAttachment, storeAttachment } from "../stores/threadAttachmentStore";
 import { newReviewId } from "../reviews/reviews";
 import { queryLatestRun, upsertAgentRun } from "../stores/agentRunStore";
 import { queryHasOpenSession } from "../stores/agentSessionStore";
@@ -231,7 +230,9 @@ export function saveThreadChanges(
     if (retained.has(thread.id)) continue;
     // A thread with published messages stays, holding them as tombstones; see `DiscussionThreads.save`.
     // It has no live message left, so readers no longer list it.
-    storeDeletedThread(db, review, thread.id, Date.now());
+    storeDeletedThreadMessages(db, thread.id, Date.now());
+    updateThreadFollowUp(db, thread.id, false);
+    deleteEmptyThread(db, review, thread.id);
   }
   const store = new DiscussionThreads(db);
   for (const thread of after)
@@ -331,7 +332,7 @@ export function markRead(discussion: Pick<Discussion, "commentReads">, keys: str
  * The anchor's hunk takes its coordinates from the anchor, not from the shared hunk row. So two
  * threads on one duplicated edit keep their own positions.
  */
-function readThread(db: Database, row: ThreadRow): ReviewThread {
+function readThread(db: Database, row: ReviewThreadRow): ReviewThread {
   const anchor = queryLatestAnchor(db, row.id)!;
   const hunk = anchor.hunk_id ? queryHunkById(db, anchor.hunk_id) : undefined;
   const current = queryAttachment(db, row.id);
@@ -390,7 +391,7 @@ function readThread(db: Database, row: ThreadRow): ReviewThread {
 }
 
 /** One saved message. A published message carries GitHub's ID and link as `published`. */
-function messageFromRow(row: MessageRow): ReviewMessage {
+function messageFromRow(row: ReviewMessageRow): ReviewMessage {
   return {
     id: row.id,
     author: row.author,
