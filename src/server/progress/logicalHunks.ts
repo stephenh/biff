@@ -18,13 +18,13 @@ import {
   queryHasFlaggedHunks,
   updateMissingDiffText,
   updateNewSinceReview,
-  storeHunkObservation,
   updatePresence,
   queryReviewableHunkIds,
   queryReviewedHunks,
   storeHunkApproval,
   updatePrReviewable,
-} from "../stores/hunkStore";
+} from "../stores/logicalHunkStore";
+import { insertHunkObservation } from "../stores/logicalHunkObservationStore";
 
 /** The review's approved hunks, read in the review queue, so earlier writes are visible. */
 export function hunkApprovals(storage: Storage, reviewId: ReviewId): Promise<ReviewedHunk[]> {
@@ -121,8 +121,8 @@ export function recordLatestHunks(
         // With a base, record a full observation of this comparison. Without one,
         // only keep the first text seen for the hunk.
         if (hunk.text) {
-          if (base !== undefined) storeHunkObservation(db, id, head, base, hunk.text, observedAt);
-          else updateMissingDiffText(db, id, hunk.text.diffText);
+          updateMissingDiffText(db, id, hunk.text.diffText);
+          if (base !== undefined) insertHunkObservation(db, id, head, base, hunk.text, observedAt);
         }
         present.add(id);
         if (hasSubmittedReview) updateNewSinceReview(db, id);

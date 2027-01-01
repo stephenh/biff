@@ -5,7 +5,7 @@ import type {
   Discussion,
   CommentHunkAnchor,
 } from "../../shared/discussions/discussion";
-import { upsertLogicalHunk, queryHunkById } from "../stores/hunkStore";
+import { upsertLogicalHunk, queryHunkById } from "../stores/logicalHunkStore";
 import { perStorage, type Storage } from "../database/storage";
 import { isDeepStrictEqual } from "node:util";
 import {

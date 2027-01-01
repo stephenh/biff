@@ -1,16 +1,9 @@
 import type { Database } from "bun:sqlite";
 import type { ReviewedHunk } from "../../shared/progress/hunkProgress";
-import type {
-  Comparison,
-  HunkHistory,
-  HunkObservation,
-  SeenHunks,
-} from "../../shared/progress/hunkHistory";
+import type { Comparison, SeenHunks } from "../../shared/progress/hunkHistory";
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
-import type { HunkText } from "../../shared/diffs/hunkText";
 import type { ReviewId } from "../../shared/reviews/reviews";
 import { queryReconciledCursors } from "./reviewStore";
-import { updateAnchorsToHunk } from "./threadAnchorStore";
 
 interface LogicalHunkRow {
   id: string;
@@ -40,7 +33,7 @@ type HunkIdentityRow = Pick<
 type SeenHunkRow = HunkIdentityRow & Pick<LogicalHunkRow, "id" | "seen_at">;
 
 /** A hunk as one comparison observed it, with the coordinates of that observation. */
-type ObservedHunkRow = SeenHunkRow &
+type LogicalHunkObservationRow = SeenHunkRow &
   Pick<LogicalHunkRow, "diff_text"> & { observed_old: number; observed_new: number };
 
 /** A hunk row's ID and identity. */
@@ -87,12 +80,10 @@ export function queryHunksWithContent(
   path: string,
   hash: string,
 ): StoredHunk[] {
-  return db
-    .query<LogicalHunkRow, [string, string, string]>(
-      "SELECT * FROM logical_hunks WHERE review_id=? AND path=? AND hash=?",
-    )
-    .all(reviewId, path, hash)
-    .map((row) => ({ id: row.id, identity: toHunkIdentity(row) }));
+  return queryHunkRowsWithContent(db, reviewId, path, hash).map((row) => ({
+    id: row.id,
+    identity: toHunkIdentity(row),
+  }));
 }
 
 /**
@@ -210,62 +201,67 @@ export function storeHunkApproval(
   ).run(head, reviewedAt, hunk.oldLine, hunk.newLine, Number(hunk.duplicate), id);
 }
 
-/**
- * Move `from`'s hunks to `to` when two reviews merge.
- *
- * A hunk only `from` has moves to `to`. When both reviews have a hunk, it updates `to`'s row with
- * the presence, approval and flag from either one, and points the anchors on `from`'s row at it.
- * Then it inserts `from`'s observations that `to`'s row lacks, and deletes `from`'s row. Anchors
- * keep their own coordinates.
- */
-export function storeMergedHunks(db: Database, from: ReviewId, to: ReviewId): void {
-  for (const row of db
+/** All hunks in a review, including hunks that both sources have stopped showing. */
+export function queryLogicalHunks(db: Database, reviewId: ReviewId): LogicalHunkRow[] {
+  return db
     .query<LogicalHunkRow, [string]>("SELECT * FROM logical_hunks WHERE review_id=?")
-    .all(from)) {
-    const target = db
-      .query<LogicalHunkRow, [string]>("SELECT * FROM logical_hunks WHERE review_id=?")
-      .all(to)
-      .find((candidate) => matchesHunk(toHunkIdentity(candidate), toHunkIdentity(row)));
-    if (!target) {
-      db.query("UPDATE logical_hunks SET review_id=? WHERE id=?").run(to, row.id);
-      continue;
-    }
-    const evidence = target.reviewed_at !== null ? target : row.reviewed_at !== null ? row : target;
-    db.query(
-      "UPDATE logical_hunks SET follow_up=?,local_head=?,pr_head=?,reviewed_head=?,reviewed_at=?,old_line=?,new_line=?,duplicate=?,pr_reviewable=? WHERE id=?",
-    ).run(
-      Number(Boolean(target.follow_up || row.follow_up)),
-      target.local_head ?? row.local_head,
-      target.pr_head ?? row.pr_head,
-      evidence.reviewed_head,
-      evidence.reviewed_at,
-      evidence.old_line,
-      evidence.new_line,
-      evidence.duplicate,
-      target.pr_head !== null ? target.pr_reviewable : row.pr_reviewable,
-      target.id,
-    );
-    // Anchors reference the hunk without cascading, so they must move before the delete below.
-    updateAnchorsToHunk(db, row.id, target.id);
-    db.query("UPDATE logical_hunks SET since_review=COALESCE(since_review,?) WHERE id=?").run(
-      row.since_review,
-      target.id,
-    );
-    db.query("UPDATE logical_hunks SET diff_text=COALESCE(diff_text,?) WHERE id=?").run(
-      row.diff_text,
-      target.id,
-    );
-    db.query(
-      "UPDATE logical_hunks SET seen_at=CASE WHEN seen_at IS NULL OR ? < seen_at THEN ? ELSE seen_at END WHERE id=?",
-    ).run(row.seen_at, row.seen_at, target.id);
-    db.query(`INSERT INTO logical_hunk_observations (logical_hunk_id,comparison_head_sha,comparison_base_sha,observed_at,old_line,new_line)
-      SELECT ?,comparison_head_sha,comparison_base_sha,observed_at,old_line,new_line FROM logical_hunk_observations WHERE logical_hunk_id=?
-      ON CONFLICT(logical_hunk_id,comparison_head_sha,comparison_base_sha) DO NOTHING`).run(
-      target.id,
-      row.id,
-    );
-    db.query("DELETE FROM logical_hunks WHERE id=?").run(row.id);
-  }
+    .all(reviewId);
+}
+
+/** The first matching hunk in the destination review, or undefined if the source hunk can move intact. */
+export function queryMatchingHunk(
+  db: Database,
+  reviewId: ReviewId,
+  row: LogicalHunkRow,
+): LogicalHunkRow | undefined {
+  const identity = toHunkIdentity(row);
+  return queryHunkRowsWithContent(db, reviewId, row.path, row.hash).find((candidate) =>
+    matchesHunk(toHunkIdentity(candidate), identity),
+  );
+}
+
+/** Move a hunk to another review without changing its ID. */
+export function updateHunkReview(db: Database, id: string, reviewId: ReviewId): void {
+  db.query("UPDATE logical_hunks SET review_id=? WHERE id=?").run(reviewId, id);
+}
+
+/** Combine both hunks' flags and heads. Keep the target's approval if both reviews approved the edit. */
+export function updateMergedHunk(db: Database, row: LogicalHunkRow, target: LogicalHunkRow): void {
+  // Keep the approval's coordinates and duplicate flag together. Otherwise a later lookup
+  // could apply the approval to another occurrence of the same edit.
+  const evidence = target.reviewed_at === null && row.reviewed_at !== null ? row : target;
+  db.query(
+    "UPDATE logical_hunks SET follow_up=?,local_head=?,pr_head=?,reviewed_head=?,reviewed_at=?,old_line=?,new_line=?,duplicate=?,pr_reviewable=? WHERE id=?",
+  ).run(
+    Number(Boolean(target.follow_up || row.follow_up)),
+    target.local_head ?? row.local_head,
+    target.pr_head ?? row.pr_head,
+    evidence.reviewed_head,
+    evidence.reviewed_at,
+    evidence.old_line,
+    evidence.new_line,
+    evidence.duplicate,
+    // Use pr_reviewable from the same row as pr_head because a different head can change what counts toward progress.
+    target.pr_head !== null ? target.pr_reviewable : row.pr_reviewable,
+    target.id,
+  );
+}
+
+/** Fill in missing labels and text and keep the earliest time the reader saw the hunk. */
+export function updateMergedHunkHistory(db: Database, row: LogicalHunkRow, targetId: string): void {
+  db.query("UPDATE logical_hunks SET since_review=COALESCE(since_review,?) WHERE id=?").run(
+    row.since_review,
+    targetId,
+  );
+  updateMissingDiffText(db, targetId, row.diff_text);
+  db.query(
+    "UPDATE logical_hunks SET seen_at=CASE WHEN seen_at IS NULL OR ? < seen_at THEN ? ELSE seen_at END WHERE id=?",
+  ).run(row.seen_at, row.seen_at, targetId);
+}
+
+/** Delete a hunk and its observations after the merge has copied its history. */
+export function deleteLogicalHunk(db: Database, id: string): void {
+  db.query("DELETE FROM logical_hunks WHERE id=?").run(id);
 }
 
 /**
@@ -303,8 +299,8 @@ export function queryReviewableHunkIds(
   );
 }
 
-/** Keep the first text seen for a hunk. */
-export function updateMissingDiffText(db: Database, id: string, diffText: string): void {
+/** Keep the first text seen for a hunk. A merge may supply null if the source lacks text. */
+export function updateMissingDiffText(db: Database, id: string, diffText: string | null): void {
   db.query("UPDATE logical_hunks SET diff_text=COALESCE(diff_text,?) WHERE id=?").run(diffText, id);
 }
 
@@ -327,9 +323,7 @@ export function updatePresence(
 ): void {
   // Which presence column this source owns.
   const column = source === "local" ? "local_head" : "pr_head";
-  for (const row of db
-    .query<LogicalHunkRow, [string]>("SELECT * FROM logical_hunks WHERE review_id=?")
-    .all(reviewId)) {
+  for (const row of queryLogicalHunks(db, reviewId)) {
     // Present hunks point at this head; every other hunk is gone from this source.
     db.query(`UPDATE logical_hunks SET ${column}=? WHERE id=?`).run(
       present.has(row.id) ? head : null,
@@ -481,7 +475,7 @@ export function queryObservedHunks(
 ): ObservedHunk[] {
   return db
     .query<
-      ObservedHunkRow,
+      LogicalHunkObservationRow,
       [string, string, string, string, string]
     >(`SELECT h.id,h.path,h.hash,h.old_line,h.new_line,h.duplicate,h.kind,h.seen_at,h.diff_text,o.old_line AS observed_old,o.new_line AS observed_new
       FROM logical_hunks h JOIN logical_hunk_observations o ON o.logical_hunk_id=h.id
@@ -519,134 +513,18 @@ export function queryNeedsHunkHistory(
   );
 }
 
-/**
- * Record that a comparison observed a hunk, at the coordinates it saw.
- *
- * It updates the hunk's text when it has none, and inserts the comparison's observation unless one
- * exists. So the hunk keeps the first text seen, and each comparison keeps its first observation.
- */
-export function storeHunkObservation(
-  db: Database,
-  id: string,
-  head: string,
-  base: string,
-  text: HunkText,
-  observedAt: string | null,
-): void {
-  updateMissingDiffText(db, id, text.diffText);
-  db.query(`INSERT INTO logical_hunk_observations (logical_hunk_id,comparison_head_sha,comparison_base_sha,observed_at,old_line,new_line)
-    VALUES (?,?,?,?,?,?) ON CONFLICT(logical_hunk_id,comparison_head_sha,comparison_base_sha) DO NOTHING`).run(
-    id,
-    head,
-    base,
-    observedAt,
-    text.oldLine,
-    text.newLine,
-  );
-}
-
-/** A text hunk at its observed coordinates, which can differ from the first time it appeared. */
-export type ComparisonHunk = HunkText & {
-  hash: string;
-  head: string;
-  base: string;
-  /** Head/base pairs where this addition appeared at the start of the file. */
-  comparisons: string | null;
-  duplicate: number;
-} & ({ source: "current" } | { source: "approved" | "seen"; baselineAt: string });
-
-/**
- * Read the current hunks and earlier approved versions in this file.
- *
- * With `includeSeen`, also consider versions the reader saw without approving them.
- * Biff records when the reader first saw each version, but not its head. Use the latest
- * observation at or before that time. Require a single position on the current base.
- * Otherwise a background refresh could move an edit while the reader has the old PR open.
- *
- * Keep the approval's original head and base. After a rebase, use the position where Biff
- * saw that same logical hunk on the current base. I.e. if line 5 became line 10, compare
- * the next edit at line 10. Use that position only if Biff saw the hunk at the same
- * base line on every push where it appeared on the current base. Pick one observation
- * by ID so repeated pushes count as one candidate.
- *
- * An insertion before the first line (gap zero) needs no translation across bases.
- * Skip a version if Biff saw the same hunk against two bases at the chosen head.
- * For additions at gap zero, include the other comparisons that contained them.
- * This lets the matcher tell a separate paragraph from a later rewrite.
- */
-export function queryComparisonHunks(
-  db: Database,
-  review: ReviewId,
-  path: string,
-  comparison: Comparison,
-  includeSeen = false,
-): ComparisonHunk[] {
-  return db
-    .query<ComparisonHunk, [string, string, string, string, number]>(`
-    WITH current(head,base) AS (VALUES (?,?))
-    SELECT h.hash,h.duplicate,h.diff_text AS diffText,
-      CASE WHEN o.comparison_head_sha=current.head THEN 'current'
-        WHEN h.reviewed_at IS NOT NULL THEN 'approved' ELSE 'seen' END AS source,
-      coalesce(h.reviewed_at,h.seen_at) AS baselineAt,
-      o.comparison_head_sha AS head,o.comparison_base_sha AS base,pos.old_line AS oldLine,pos.new_line AS newLine,
-      CASE WHEN o.old_line=0 AND o.comparison_head_sha<>current.head THEN (
-        SELECT group_concat(seen.comparison_head_sha || ':' || seen.comparison_base_sha)
-        FROM logical_hunk_observations seen WHERE seen.logical_hunk_id=h.id AND seen.old_line=0
-      ) END AS comparisons
-    FROM current CROSS JOIN logical_hunks h JOIN logical_hunk_observations o ON o.logical_hunk_id=h.id
-    JOIN logical_hunk_observations pos ON pos.id=CASE
-      WHEN o.comparison_head_sha=current.head OR (o.comparison_base_sha=current.base AND h.reviewed_head IS NOT NULL)
-        OR (o.old_line=0 AND o.comparison_base_sha<>current.base) THEN o.id
-      ELSE (
-        SELECT min(seen.id) FROM logical_hunk_observations seen
-        WHERE seen.logical_hunk_id=h.id AND seen.comparison_base_sha=current.base
-        HAVING min(seen.old_line)=max(seen.old_line)
-      ) END
-    WHERE h.review_id=? AND h.path=? AND h.kind='' AND h.diff_text IS NOT NULL
-      AND o.comparison_head_sha IN (current.head, coalesce(h.reviewed_head,
-        CASE WHEN ? AND h.seen_at IS NOT NULL THEN (
-          SELECT seen.comparison_head_sha FROM logical_hunk_observations seen
-          WHERE seen.logical_hunk_id=h.id AND seen.observed_at<=h.seen_at
-          ORDER BY seen.observed_at DESC,seen.id DESC LIMIT 1
-        ) END))
-      AND (o.comparison_head_sha<>current.head OR o.comparison_base_sha=current.base)
-      AND (o.comparison_head_sha=current.head OR NOT EXISTS (
-        SELECT 1 FROM logical_hunk_observations other WHERE other.logical_hunk_id=h.id
-          AND (other.comparison_head_sha=current.head AND other.comparison_base_sha=current.base
-            OR other.comparison_head_sha=o.comparison_head_sha AND other.comparison_base_sha<>o.comparison_base_sha)
-      ))
-    ORDER BY pos.new_line`)
-    .all(comparison.head, comparison.base, review, path, Number(includeSeen));
-}
-
-/** Earlier versions of one file's hunks, for the history pane. Other files' text isn't loaded. */
-export function queryHunkHistory(
+/** Load candidates by path and hash before `matchesHunk` checks the kind and duplicate coordinates. */
+function queryHunkRowsWithContent(
   db: Database,
   reviewId: ReviewId,
   path: string,
-  comparison?: Comparison,
-): HunkHistory {
-  // Coordinates group nearby edits for browsing; they never establish hunk ancestry.
-  const absent = comparison
-    ? `NOT EXISTS (SELECT 1 FROM logical_hunk_observations current WHERE current.logical_hunk_id=h.id
-    AND current.comparison_head_sha=? AND current.comparison_base_sha=?)`
-    : "h.pr_head IS NULL";
-  const parameters = [reviewId, path, ...(comparison ? [comparison.head, comparison.base] : [])];
-  const observations = db
-    .query<
-      HunkObservation,
-      string[]
-    >(`SELECT o.id,h.id AS hunkId,h.path,h.kind,h.diff_text AS diffText,
-    o.comparison_head_sha AS head,o.comparison_base_sha AS base,o.observed_at AS observedAt,o.old_line AS oldLine,o.new_line AS newLine
-    FROM logical_hunks h JOIN logical_hunk_observations o ON o.logical_hunk_id=h.id
-    WHERE h.review_id=? AND h.path=? AND h.seen_at IS NOT NULL AND ${absent} AND h.diff_text IS NOT NULL ORDER BY o.observed_at,o.id`)
-    .all(...parameters);
-  const missing = db
-    .query<{ count: number }, string[]>(`SELECT count(*) AS count FROM logical_hunks h
-    WHERE h.review_id=? AND h.path=? AND h.seen_at IS NOT NULL AND ${absent}
-      AND (h.diff_text IS NULL OR NOT EXISTS (SELECT 1 FROM logical_hunk_observations o WHERE o.logical_hunk_id=h.id))`)
-    .get(...parameters)!.count;
-  return { observations, missing };
+  hash: string,
+): LogicalHunkRow[] {
+  return db
+    .query<LogicalHunkRow, [string, string, string]>(
+      "SELECT * FROM logical_hunks WHERE review_id=? AND path=? AND hash=?",
+    )
+    .all(reviewId, path, hash);
 }
 
 /** A saved row's hunk identity: path, hash, coordinates and duplicate flag, without the row's ID. */

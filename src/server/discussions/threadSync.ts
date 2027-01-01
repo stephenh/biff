@@ -2,7 +2,7 @@ import { savePendingReview, readPendingReview } from "./pendingReviews";
 import { notifyDiscussion, updateDiscussion, readDiscussion } from "./discussionThreads";
 import { needsPrComparison, recordLatestHunks } from "../progress/logicalHunks";
 import { beginHunkGeneration } from "../progress/hunkGenerations";
-import { queryHasHunks } from "../stores/hunkStore";
+import { queryHasHunks } from "../stores/logicalHunkStore";
 import { queryFollowsReview } from "../stores/prUserStateStore";
 import { queryAttachmentHead, upsertAttachmentHead } from "../stores/threadAttachmentHeadStore";
 import { queryReviewByAlias } from "../stores/reviewStore";

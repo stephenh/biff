@@ -4,12 +4,12 @@ import { Storage } from "../../../src/server/database/storage";
 import { storeSummary } from "../../../src/server/pullRequests/prs";
 import { saveReviewReceipt } from "../../../src/server/pullRequests/conversationImport";
 import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
-import { storeMergedHunks } from "../../../src/server/stores/hunkStore";
+import { mergeHunks } from "../../../src/server/reviews/reviewMerge";
 import { recordPrHunks } from "../../../src/server/progress/recordPrHunks";
 import { queryReviewByAlias } from "../../../src/server/stores/reviewStore";
 import { recordPullRequest } from "../../../src/server/reviews/reviews";
 import { seeHunk } from "../../../src/server/progress/hunkHistory";
-import { queryHunkHistory } from "../../../src/server/stores/hunkStore";
+import { queryHunkHistory } from "../../../src/server/stores/logicalHunkObservationStore";
 import { captureSinceReview, recordSinceReview } from "../../../src/server/progress/sinceReview";
 import { insertUserStateIfMissing } from "../../../src/server/stores/prUserStateStore";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
@@ -179,7 +179,7 @@ describe("hunkHistory", () => {
     const other = "example/repo/2";
     await reconcile("b".repeat(40), "first", 1, base, other);
     // When the reviews merge
-    storeMergedHunks(
+    mergeHunks(
       storage.db,
       queryReviewByAlias(storage.db, other)!.id,
       queryReviewByAlias(storage.db, scope)!.id,

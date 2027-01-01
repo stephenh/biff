@@ -7,12 +7,8 @@ import { activeTimeSummary, recordActiveTime } from "../progress/activeTime";
 import { readDiscussion } from "../discussions/discussionThreads";
 import { followUpHunk, followUps, followUpThread } from "../progress/followUps";
 import { hunkApprovals, updateHunkApprovals } from "../progress/logicalHunks";
-import {
-  queryPrFileReviewed,
-  queryComparisonHunks,
-  queryHunkHistory,
-  querySeenHunks,
-} from "../stores/hunkStore";
+import { queryPrFileReviewed, querySeenHunks } from "../stores/logicalHunkStore";
+import { queryComparisonHunks, queryHunkHistory } from "../stores/logicalHunkObservationStore";
 import { approvedPredecessors } from "../progress/approvedPredecessors";
 import { seeHunk } from "../progress/hunkHistory";
 import {

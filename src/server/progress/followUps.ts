@@ -7,7 +7,7 @@ import {
   storeHunkApproval,
   updateFollowUp,
   updateMissingPresence,
-} from "../stores/hunkStore";
+} from "../stores/logicalHunkStore";
 import { queryOlderThanReconciledHead, queryReviewByAlias } from "../stores/reviewStore";
 import type { Storage } from "../database/storage";
 import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity";

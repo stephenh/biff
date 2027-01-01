@@ -9,7 +9,7 @@ import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { parsePatch } from "../../../src/client/viewer/patches";
 import { captureHunkTexts } from "../../../src/shared/diffs/hunkText";
 import { hunkApprovals, needsPrComparison } from "../../../src/server/progress/logicalHunks";
-import { upsertLogicalHunk } from "../../../src/server/stores/hunkStore";
+import { upsertLogicalHunk } from "../../../src/server/stores/logicalHunkStore";
 import { insertReviewIfMissing } from "../../../src/server/stores/reviewStore";
 import { newReviewId } from "../../../src/server/reviews/reviews";
 

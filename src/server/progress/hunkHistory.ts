@@ -2,7 +2,7 @@ import { matchesHunk, type HunkIdentity } from "../../shared/diffs/hunkIdentity"
 import { hunkLineCounts } from "../../shared/diffs/hunkText";
 import type { Comparison } from "../../shared/progress/hunkHistory";
 import type { ReviewId } from "../../shared/reviews/reviews";
-import { queryObservedHunks, updateSeenAt, type ObservedHunk } from "../stores/hunkStore";
+import { queryObservedHunks, updateSeenAt, type ObservedHunk } from "../stores/logicalHunkStore";
 import type { Storage } from "../database/storage";
 
 /**

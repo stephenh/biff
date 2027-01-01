@@ -7,8 +7,9 @@ import { Storage } from "../../../src/server/database/storage";
 import { insertReviewIfMissing } from "../../../src/server/stores/reviewStore";
 import { hunkApprovals, recordLatestHunks } from "../../../src/server/progress/logicalHunks";
 import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
-import { storeMergedHunks } from "../../../src/server/stores/hunkStore";
-import { queryHunkHistory, querySeenHunks } from "../../../src/server/stores/hunkStore";
+import { mergeHunks } from "../../../src/server/reviews/reviewMerge";
+import { querySeenHunks } from "../../../src/server/stores/logicalHunkStore";
+import { queryHunkHistory } from "../../../src/server/stores/logicalHunkObservationStore";
 import { seeHunk } from "../../../src/server/progress/hunkHistory";
 import {
   settleReviewReconciliations,
@@ -157,11 +158,7 @@ describe("seenHunks", () => {
     await seeHunk(storage, local.id, unit, comparison);
     await reconcile("first", comparison);
     // When the local review merges into the PR review
-    storeMergedHunks(
-      storage.db,
-      local.id,
-      insertReviewIfMissing(storage.db, scope, newReviewId()).id,
-    );
+    mergeHunks(storage.db, local.id, insertReviewIfMissing(storage.db, scope, newReviewId()).id);
     // Then the canonical hunk keeps its encounter evidence
     expect(querySeenHunks(storage.db, reviewIdFor(storage, scope), comparison).hunks).toMatchObject(
       [{ hash: unit.hash, present: true }],

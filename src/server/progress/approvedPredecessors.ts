@@ -2,7 +2,7 @@ import { diffChars } from "diff";
 import { normalizeIndentation } from "../../shared/diffs/hunkIdentity";
 import { hunkLineCounts } from "../../shared/diffs/hunkText";
 import { commentPrefix, isProse, savedChange } from "../../shared/progress/hunkHistory";
-import type { ComparisonHunk } from "../stores/hunkStore";
+import type { ComparisonHunk } from "../stores/logicalHunkObservationStore";
 
 type Candidate = ComparisonHunk & ReturnType<typeof savedChange>;
 type Baseline = Exclude<Candidate, { source: "current" }>;

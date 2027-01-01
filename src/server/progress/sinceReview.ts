@@ -15,7 +15,7 @@ import {
   updateExistingSinceReview,
   updateSinceReviewReset,
   querySinceReviewHunks,
-} from "../stores/hunkStore";
+} from "../stores/logicalHunkStore";
 
 /**
  * The hunks the reader is about to submit a review of: those at `head` in the last comparison.
