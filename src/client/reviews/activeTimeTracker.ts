@@ -1,4 +1,7 @@
-import type { ActiveTimeSegment } from "../../shared/reviews/reviewActiveTime";
+import {
+  maxActiveTimeSegments,
+  type ActiveTimeSegment,
+} from "../../shared/reviews/reviewActiveTime";
 import { notifyResource } from "../resources/resourceEvents";
 import type { ReviewRef } from "../../shared/reviews/reviews";
 import { reviewAlias } from "../../shared/reviews/reviewAliases";
@@ -91,7 +94,7 @@ export function saveActiveTime(
 }
 
 /**
- * Send every saved segment, grouped by review, and remove acknowledged ones.
+ * Send each review's saved segments in batches. Remove a batch once the server acknowledges it.
  *
  * Writes are idempotent, so overlapping flushes from several tabs are harmless. An entry
  * that grew while its request was in flight stays for the next flush.
@@ -100,7 +103,8 @@ export async function flushActiveTime(
   storage: Storage = localStorage,
   now = Date.now(),
 ): Promise<void> {
-  const groups = new Map<string, OutboxEntry[]>();
+  const batches: OutboxEntry[][] = [];
+  const currentBatch = new Map<string, OutboxEntry[]>();
   for (const key of outboxKeys(storage)) {
     const entry = readEntry(storage, key);
     if (!entry || now - entry.segment.endedAt > outboxMaxAgeMs) {
@@ -108,12 +112,19 @@ export async function flushActiveTime(
       continue;
     }
     const alias = reviewAlias(entry.review);
-    groups.set(alias, [...(groups.get(alias) ?? []), entry]);
+    let batch = currentBatch.get(alias);
+    // A long offline session can exceed the server's limit for one request.
+    if (!batch || batch.length === maxActiveTimeSegments) {
+      batch = [];
+      currentBatch.set(alias, batch);
+      batches.push(batch);
+    }
+    batch.push(entry);
   }
 
   // Failures stay in the outbox; the next heartbeat or page load retries them.
   const sent = await Promise.allSettled(
-    [...groups.values()].map(async (entries) => {
+    batches.map(async (entries) => {
       await trpcKeepalive.review.recordActiveTime.mutate({
         review: entries[0].review,
         segments: entries.map((entry) => entry.segment),

@@ -25,9 +25,13 @@ export const TextHunkIdentity = HunkIdentity.narrow(
     !identity.kind || ctx.reject({ message: "Follow-ups apply to hunks, not metadata units" }),
 );
 
-/** One compared head and base. Git working-tree captures use content hashes; an empty base is a root comparison. */
+/** Biff identifies each Git working-tree snapshot by its content hash. */
+const WorkingTreeHead = /^worktree:[a-f0-9]{64}$/;
+export const ComparisonHead = type(/^[a-f0-9]{40,64}$/).or(WorkingTreeHead);
+
+/** One compared head and base. An empty base is a root comparison. */
 export const Comparison = type.declare<ComparisonValue>().type({
-  head: /^(?:[a-f0-9]{40,64}|worktree:[a-f0-9]{64})$/,
+  head: ComparisonHead,
   base: /^(?:[a-f0-9]{40,64})?$/,
 });
 
@@ -42,7 +46,9 @@ export const ActiveTimeSegment = type
   .declare<ActiveTimeSegmentValue>()
   .type({
     id: /^[\w-]{1,64}$/,
-    head: type(/^[\w-]{1,100}$/).or("null"),
+    head: type(/^[\w-]{1,100}$/)
+      .or(WorkingTreeHead)
+      .or("null"),
     startedAt: "number.integer > 0",
     endedAt: "number.integer > 0",
   })
