@@ -673,6 +673,41 @@ describe("gitWorkingCopies", () => {
     expect(await runCommand(["git", "count-objects", "-v"], { cwd: partial })).toBe(before);
   });
 
+  test("reviewers can flag an uncommitted Git hunk for follow-up", async () => {
+    // Given a review of an uncommitted edit
+    await writeFile(join(repo, "example.ts"), "edited\n");
+    const caller = createCaller(services);
+    const session = await caller.agentSessions.start({ path: repo });
+    const review = { workingCopy: session.snapshot.workingCopy.id, id: session.reviewId };
+    const [identity] = await identifyHunks(parsePatch(session.snapshot.patch));
+    // When the reviewer flags the hunk at the displayed head
+    await caller.review.setFollowUp({
+      review,
+      enabled: true,
+      target: { type: "hunk", identity, head: session.snapshot.selected.commit_id },
+    });
+    // Then the review retains the flag
+    expect(await caller.review.followUps({ review })).toMatchObject([
+      { type: "hunk", hash: identity.hash },
+    ]);
+  });
+
+  test("the review credits reading time to the displayed Git working tree", async () => {
+    // Given a review of an uncommitted edit
+    await writeFile(join(repo, "example.ts"), "edited\n");
+    const caller = createCaller(services);
+    const session = await caller.agentSessions.start({ path: repo });
+    const review = { workingCopy: session.snapshot.workingCopy.id, id: session.reviewId };
+    const head = session.snapshot.selected.commit_id;
+    // When the reviewer reads the snapshot for a second
+    await caller.review.recordActiveTime({
+      review,
+      segments: [{ id: "reading", head, startedAt: 1000, endedAt: 2000 }],
+    });
+    // Then the saved time belongs to that snapshot
+    expect((await caller.review.activeTime({ review })).byHead).toEqual([{ head, ms: 1000 }]);
+  });
+
   test("agent refreshes retain encountered working-tree hunks without committing", async () => {
     // Given an agent review containing an encountered uncommitted edit
     await writeFile(join(repo, "example.ts"), "first agent edit\n");

@@ -1,3 +1,6 @@
+/** The browser and server use the same limit for each active time request. */
+export const maxActiveTimeSegments = 100;
+
 /** One contiguous stretch of attention on a review; the browser that measured it chose the ID. */
 export interface ActiveTimeSegment {
   id: string;

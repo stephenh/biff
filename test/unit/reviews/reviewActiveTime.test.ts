@@ -153,6 +153,46 @@ describe("reviewActiveTime", () => {
     }
   });
 
+  it("saves a review's entire backlog even when it takes several requests", async () => {
+    // Given a backlog that exceeds the server's limit per request
+    const outbox = new MemoryStorage();
+    const segments = Array.from({ length: 101 }, (_, i) => segment(String(i), i + 1, i + 2));
+    saveActiveTime(pr, segments, outbox);
+    const restore = browserGlobals(api);
+    try {
+      // When the browser flushes the backlog
+      await flushActiveTime(outbox, 200);
+      // Then the server credits every segment and the browser clears the backlog
+      expect((await caller.review.activeTime({ review: pr })).totalMs).toBe(101);
+      expect(outbox.length).toBe(0);
+    } finally {
+      restore();
+    }
+  });
+
+  it("retries a failed batch and keeps time added during a successful request", async () => {
+    // Given a full batch and one segment whose end precedes its start
+    const outbox = new MemoryStorage();
+    const segments = Array.from({ length: 100 }, (_, i) => segment(String(i), i + 1, i + 2));
+    saveActiveTime(pr, [...segments, segment("late", 110, 109)], outbox);
+    const restore = browserGlobals(api);
+    try {
+      // When a heartbeat extends the last valid segment while the browser saves it
+      const saving = flushActiveTime(outbox, 200);
+      saveActiveTime(pr, [segment("99", 100, 110)], outbox);
+      await saving;
+      // Then only the extended segment and the failed batch remain for retry
+      expect(outbox.length).toBe(2);
+      expect((await caller.review.activeTime({ review: pr })).totalMs).toBe(100);
+      saveActiveTime(pr, [segment("late", 110, 120)], outbox);
+      await flushActiveTime(outbox, 200);
+      expect((await caller.review.activeTime({ review: pr })).totalMs).toBe(119);
+      expect(outbox.length).toBe(0);
+    } finally {
+      restore();
+    }
+  });
+
   it("flushes segments that the server records for the review", async () => {
     // Given a segment saved in the browser outbox
     const outbox = new MemoryStorage();

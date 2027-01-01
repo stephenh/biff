@@ -30,21 +30,26 @@ import {
   ActiveTimeSegment,
   HunkIdentity,
   Comparison,
+  ComparisonHead,
   TextHunkIdentity,
   ReadKeys,
 } from "../trpc/schemas";
-import { summarizeActiveTime, type ActiveTimeSummary } from "../../shared/reviews/reviewActiveTime";
+import {
+  maxActiveTimeSegments,
+  summarizeActiveTime,
+  type ActiveTimeSummary,
+} from "../../shared/reviews/reviewActiveTime";
 import type { ReviewedHunk } from "../../shared/reviews/logicalHunks";
 
 /** One file's approval changes; a whole-file action sends each of its units. */
 const ApprovalChange = type({ identity: HunkIdentity, reviewed: "boolean" });
 
-/** Accept a text hunk at a commit or a local or GitHub thread ID. */
+/** Reviewers can flag a text hunk at the displayed head or a local or GitHub thread. */
 const FollowUpTarget = type.declare<FollowUpTargetValue>().type(
   type({
     type: "'hunk'",
     identity: TextHunkIdentity,
-    head: /^[a-f0-9]{40,64}$/,
+    head: ComparisonHead,
   }).or({ type: "'thread'", id: /^(?:local:[a-f0-9-]{36}|github:\d+)$/ }),
 );
 
@@ -91,7 +96,12 @@ export const reviewRouter = router({
 
   /** Save reading segments idempotently by segment ID; the browser sends these with `keepalive` as the page hides. */
   recordActiveTime: procedure
-    .input(type({ review: ReviewRef, segments: ActiveTimeSegment.array().atMostLength(100) }))
+    .input(
+      type({
+        review: ReviewRef,
+        segments: ActiveTimeSegment.array().atMostLength(maxActiveTimeSegments),
+      }),
+    )
     .mutation(async (options): Promise<ActiveTimeSummary> => {
       return recordActiveTime(
         options.ctx.services.storage,
