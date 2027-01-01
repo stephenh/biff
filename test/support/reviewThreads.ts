@@ -2,7 +2,8 @@ import type { HunkIdentity } from "../../src/shared/diffs/hunkIdentity";
 import type { ReviewThread } from "../../src/shared/reviews/reviewThreads";
 
 /**
- * Build a thread on the hunk's first new line, or on file.ts:1 without a hunk.
+ * Build a thread at the hunk's `newLine`, or at file.ts:1 without a hunk.
+ * The default reader message uses `body`. Pass `messages` to replace it.
  * Give siblings distinct IDs so their default messages also have distinct IDs.
  */
 export function newReviewThread(

@@ -18,7 +18,7 @@ describe("discussionUpdates", () => {
     await storage.close();
   });
 
-  test("a follower receives the current discussion, then each change", async () => {
+  test("a follower receives a new thread when another tab adds it", async () => {
     // Given a reader following an empty discussion
     const updates = discussionUpdates(storage, scope, stop.signal);
     await updates.next();

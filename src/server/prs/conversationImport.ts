@@ -68,7 +68,8 @@ export function importConversation(
       ...conversation.comments.map((comment) => `general:${comment.id}`),
       ...conversation.inline.map((comment) => `inline:${comment.id}`),
     ]);
-    // Both imports must finish even when one skips a row.
+    // A local edit or receipt can make either import skip a row. Save the other changes
+    // before returning false so the next refresh can retry the skipped rows.
     const at = new Date().toISOString();
     const messagesComplete = updateMissingMessagesDeleted(db, pr, keys, startedAt, at);
     const reviewsComplete = importReviews(db, pr, conversation.reviews, startedAt, at);

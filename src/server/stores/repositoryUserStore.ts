@@ -22,9 +22,9 @@ export function queryRepositoryUsers(
 }
 
 /**
- * Upsert the listed users and delete anyone GitHub omitted from the complete list.
- * Call this in the same transaction as upsertRepositoryUsersFetchedAt so a failed write
- * can't leave a partial list that searches will trust for a week.
+ * Upsert the listed users and delete users absent from GitHub's complete list.
+ * Call this and `upsertRepositoryUsersFetchedAt` in one transaction.
+ * Otherwise, a failed write could leave mention searches using a partial list for a week.
  */
 export function storeRepositoryUsers(db: Database, repo: string, users: MentionUser[]): void {
   // Update users who are still listed in place, so their row IDs stay the same across refreshes.
