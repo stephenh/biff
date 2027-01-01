@@ -1,9 +1,9 @@
 import { type } from "arktype";
-import { replyToThread, resolveBiffThread } from "../discussions/discussionActions";
+import { replyToThread, resolveBiffThread } from "../reviews/reviewThreadActions";
 import { prepareLocalReview } from "../reviews/prepareLocalReview";
 import { CommentText, RequiredSubmissionId } from "../trpc/schemas";
 import { procedure, router, stopSignal } from "../trpc/init";
-import type { AgentSession, SessionSummary } from "../../shared/agentSession";
+import type { AgentSession, SessionSummary } from "../../shared/agentSessions/agentSessions";
 import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import type { PullRequestRef as PullRequestRefValue } from "../../shared/reviews/reviews";
 import type { Services } from "../daemon/services";

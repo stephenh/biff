@@ -7,7 +7,7 @@ import { AgentSessions } from "../../src/server/agentSessions/agentSessions";
 import { WorkingCopies } from "../../src/server/workingCopies/workingCopies";
 import { Storage } from "../../src/server/database/storage";
 import { runCommand } from "../../src/server/daemon/commands";
-import type { AgentSession } from "../../src/shared/agentSession";
+import type { AgentSession } from "../../src/shared/agentSessions/agentSessions";
 import { forwardFeedback, type FeedbackPrompt } from "../../src/integrations/feedback";
 import { biffClient } from "../../src/cli/client";
 import { stopServices, type Services } from "../../src/server/daemon/services";

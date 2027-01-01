@@ -5,7 +5,9 @@ import { Storage } from "../../src/server/database/storage";
 
 const root = normalize(join(import.meta.dir, "../.."));
 const owners = tableOwners();
-const stores = sourceFiles("src/server").filter(
+const serverFiles = sourceFiles("src/server");
+const routers = serverFiles.filter((file) => file.endsWith("Router.ts"));
+const stores = serverFiles.filter(
   (file) => file.startsWith("src/server/stores/") || file.endsWith("Store.ts"),
 );
 
@@ -57,8 +59,18 @@ describe("architecture", () => {
     expect(misnamed).toEqual([]);
   });
 
-  test("client, shared, GitHub and store imports respect their boundaries", () => {
-    // Given the client, shared, GitHub and store files
+  test("routers leave SQLite transactions to feature modules", () => {
+    // Given the server's feature routers
+    // When we look for calls to SQLite's transaction method
+    const found = routers.filter((file) =>
+      /\.\s*transaction\s*\(/.test(readFileSync(join(root, file), "utf8")),
+    );
+    // Then each router leaves the transaction to its feature
+    expect(found).toEqual([]);
+  });
+
+  test("client, shared, GitHub, router and store imports respect their boundaries", () => {
+    // Given the files on each side of the boundaries
     // When we find imports that cross the boundaries
     const found = importSites().map(describeImport);
     // Then there are none
@@ -117,13 +129,13 @@ interface ImportSite {
  * SQL keywords are uppercase throughout `src/server`, so matching them case-sensitively skips
  * English words such as "from" and "update". Only known table names count, which skips CTE names,
  * subqueries and the tables that migrations drop. Files in `src/server/database/` are exempt.
- * I.e. `UPDATE prs SET ...` in `inbox/inbox.ts` gives `{ file: "src/server/inbox/inbox.ts",
+ * I.e. `UPDATE prs SET ...` in `prs/inbox/inbox.ts` gives `{ file: "src/server/prs/inbox/inbox.ts",
  * table: "prs", kind: "write" }`, because `stores/prStore.ts` owns `prs`.
  */
 function sqlSites(): SqlSite[] {
   const ownerFiles = new Set(Object.values(owners));
   const sites = new Map<string, SqlSite>();
-  for (const file of sourceFiles("src/server")) {
+  for (const file of serverFiles) {
     if (file.startsWith("src/server/database/")) continue;
     const text = readFileSync(join(root, file), "utf8");
 
@@ -174,6 +186,7 @@ function importSites(): ImportSite[] {
     ...sourceFiles("src/client"),
     ...sourceFiles("src/shared"),
     ...sourceFiles("src/server/github"),
+    ...routers,
     ...stores.filter((file) => file.startsWith("src/server/stores/")),
   ];
   for (const file of files) {
@@ -200,10 +213,16 @@ function importSites(): ImportSite[] {
           shared ||
           target.startsWith("src/server/github/") ||
           (typeOnly && target === "src/server/daemon/commands");
+      } else if (routers.includes(file)) {
+        allowed = !target.startsWith("src/server/stores/");
       } else if (file.startsWith("src/shared/")) {
         allowed = !target.startsWith("src/client/") && !server;
       } else {
-        allowed = !server || typeOnly;
+        // The client needs the tRPC contract. Shared domain types belong in src/shared/.
+        allowed =
+          !server ||
+          (target === "src/server/trpc/router" &&
+            /^\s*import\s+type\s*\{\s*AppRouter(?:\s+as\s+\w+)?\s*,?\s*\}\s*from\b/.test(match[0]));
       }
       if (!allowed) sites.push({ file, imports: target });
     }
@@ -238,7 +257,9 @@ function describeImport(site: ImportSite): string {
     return `${site.file} imports ${site.imports}; stores may import only shared/, database/ and stores/`;
   if (site.file.startsWith("src/server/github/"))
     return `${site.file} imports ${site.imports}; github/ may import only shared/, github/ and types from daemon/commands`;
+  if (routers.includes(site.file))
+    return `${site.file} imports ${site.imports}; move the store call into the feature module`;
   return site.file.startsWith("src/shared/")
     ? `${site.file} imports ${site.imports}; src/shared imports nothing from the client or server`
-    : `${site.file} imports ${site.imports} at runtime; the client imports only types from the server`;
+    : `${site.file} imports ${site.imports}; the client may import only the AppRouter type from server/trpc/router`;
 }

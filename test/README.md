@@ -2,15 +2,13 @@
 
 Tests are grouped by what is real in them. Put a new test in the first directory that can prove the behavior.
 
-| Directory  | Runner                              | What is real                                                                                              | What is faked             |
-| ---------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------- |
-| `unit/`    | `bun test` (`bun run test:unit`)    | Server procedures and domain code, SQLite, jj and Git repositories, `src/client/` and `src/shared/` logic | GitHub (`FakeGitHub`)     |
-| `browser/` | Playwright (`bun run test:browser`) | The UI in Chromium, a Biff server, SQLite                                                                 | GitHub and working copies |
-| `e2e/`     | `bun test` (`bun run test:e2e`)     | The UI in Chromium, a Biff server, SQLite, jj repositories                                                | GitHub                    |
+- `unit/` (`bun run test:unit`) exercises server procedures, domain code, client and shared logic, SQLite, jj and Git repositories. `FakeGitHub` stands in for GitHub.
+- `browser/` (`bun run test:browser`) drives Chromium against a Biff server with SQLite. It fakes GitHub and working copies.
+- `e2e/` (`bun run test:e2e`) drives Chromium against a Biff server with SQLite and real jj repositories. It fakes GitHub.
 
 `bun test` runs `unit/` and `e2e/`. CI runs `browser/` in four Playwright shards.
 
-Inside `unit/` and `browser/`, a test lives in the folder of the feature whose behavior it asserts. The folders use the same names as `src/`, such as `unit/inbox/` or `browser/discussions/`. Shared code sits beside them:
+Inside `unit/` and `browser/`, follow the feature that owns the rule: `reviews/`, `prs/` (including `prs/inbox/`), `workingCopies/` or `agentSessions/`. Use the entity or workflow name when testing it directly. I.e. `unit/reviews/reviewThreads.test.ts` covers review threads, and `unit/prs/inbox/inbox.test.ts` covers the PR inbox. Shared code sits beside them:
 
 - `support/`: helpers for `bun test`, such as `testServices`, `MemoryStorage`, `apiClient` and the preload `setup.ts`
 - `fakes/`: `FakeGitHub` and `FakeWorkingCopyProvider`, stateful stand-ins for GitHub and for jj or Git working copies
@@ -22,9 +20,13 @@ Inside `unit/` and `browser/`, a test lives in the folder of the feature whose b
 
 Most behavior belongs here, because it is fast and exact. Call procedures with `createCaller` from `src/server/trpc/router.ts`, and domain functions directly. Use `apiClient` only to cover the HTTP layer itself: routing, host and origin checks, validation messages.
 
-Build services with `testServices(storage, github)` from `support/testServices.ts`. It wires every service the way `src/server/daemon/index.ts` does, with GitHub answered by `github`, a `GitHubClient`. Close with `stopServices(services)` so background work finishes before the database closes.
+Inside a Bun test, call `const { caller, github, storage } = testContext()` from `support/testServices.ts`. Each call gives you a typed procedure caller, an empty `FakeGitHub`, an in-memory SQLite database and the daemon's `services`. Bun calls `stopServices` after the test, even if an assertion fails.
 
-Use `FakeGitHub` from `fakes/FakeGitHub.ts` for GitHub. It holds PRs, commits, diffs, files, comments, reviews, threads and review requests as state. Its writes change that state, so a test asserts what GitHub ends up holding, not which `gh` arguments ran. Seed a PR with `github.add(summary, activity, options)`. The default `testServices` client is an empty `FakeGitHub`, so any GitHub read fails. Opening a PR starts background reconciliation, as in production, so give the PR its `changedFiles` and `files`.
+If you need your own database, GitHub client, viewer or managed working copies, use `testServices(storage, github)` directly. Call `stopServices(services)` yourself. It gives background work up to ten seconds to finish before closing the database.
+
+Use `FakeGitHub` from `fakes/FakeGitHub.ts` for GitHub. It holds PRs, commits, diffs, files, comments, reviews, threads and review requests as state. Its writes change that state, so a test asserts what GitHub ends up holding, not which `gh` arguments ran. Use `github.open("example/project/12", { head, patch, changedFiles: 1 })` for a one-file PR or `github.add(summary, activity, options)` for a custom summary and activity.
+
+Opening a PR diff starts background reconciliation. Set `changedFiles` to the number of files in the patch. If the count is missing or differs, Biff treats the diff as incomplete and skips classification for every hunk. Only files with changes that might belong to a multiline import need source text for classification. Supply those files by path in `files[base]` and `files[head]`.
 
 Only `unit/github/` drives `GhClient` and `GhCommand` through a scripted `gh` command, to check the real client's arguments and parsing.
 

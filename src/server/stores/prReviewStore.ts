@@ -1,10 +1,12 @@
 import type { Database } from "bun:sqlite";
-import type { PullEvent } from "../../shared/inbox/inbox";
-import type { GitHubComment } from "../../shared/discussions/githubComments";
+import type { PullEvent } from "../../shared/prs/inbox/inbox";
+import type { GitHubComment } from "../../shared/reviews/githubComments";
 
 /** A review GitHub has for the PR, as Biff saved it. */
 export interface PrReviewRow {
+  /** Biff uses this local row ID for foreign keys such as pr_user_state.last_review_id. */
   id: number;
+  /** GitHub sends this ID in both the submission receipt and subsequent imports. */
   github_id: number;
   commit_sha: string | null;
   comparison_base_sha: string | null;
@@ -115,13 +117,13 @@ export function queryReviewEvents(db: Database, pr: string): PullEvent[] {
 /**
  * Mark a review deleted when a complete import didn't return it.
  *
- * A review Biff changed at or after `startedAt` stays. `keys` holds `review:<GitHub ID>` for each
- * returned review. Returns false when it left a review alone.
+ * GitHub may have read the page before Biff submitted a review. Keep receipts from `startedAt`
+ * onward and return false so the caller retries the import.
  */
 export function updateMissingReviewsDeleted(
   db: Database,
   pr: string,
-  keys: Set<string>,
+  githubIds: Set<number>,
   startedAt: number,
   at: string,
 ): boolean {
@@ -131,7 +133,7 @@ export function updateMissingReviewsDeleted(
       "SELECT id,github_id,biff_changed_at_ms FROM pr_reviews WHERE pr_id=? AND remote_deleted_at IS NULL",
     )
     .all(pr)) {
-    if (keys.has(`review:${review.github_id}`)) continue;
+    if (githubIds.has(review.github_id)) continue;
     if ((review.biff_changed_at_ms ?? -1) >= startedAt) complete = false;
     else db.query("UPDATE pr_reviews SET remote_deleted_at=? WHERE id=?").run(at, review.id);
   }
@@ -141,8 +143,9 @@ export function updateMissingReviewsDeleted(
 /**
  * The reader's latest submitted review on a PR, such as `owner/name/12`.
  *
- * GitHub also creates an empty COMMENTED review for each standalone inline comment. A COMMENTED
- * review counts only when it has a summary or Biff submitted it.
+ * GitHub creates an empty COMMENTED review for each standalone inline comment. Those comments
+ * shouldn't reset the reader's “since review” comparison. Count an empty COMMENTED review
+ * only when Biff saved its comparison base at submission.
  */
 export function queryLatestSubmittedReview(
   db: Database,
@@ -184,9 +187,9 @@ export function updateReviewBase(db: Database, id: number, base: string): void {
 /**
  * The reader's latest completed review, or undefined.
  *
- * GitHub also creates empty COMMENTED reviews for standalone inline comments. A comment-only review
- * counts as completed only when it has a summary, when Biff submitted it (`submittedReview`), or
- * when attention already follows it (`followedReview`).
+ * A standalone inline comment shouldn't clear new changes. Count an empty COMMENTED review only
+ * if Biff just submitted it or already follows it. `submittedReview` is GitHub's receipt ID;
+ * `followedReview` is the local row ID from pr_user_state. Pass null for either missing ID.
  */
 export function queryLatestCompletedReview(
   db: Database,

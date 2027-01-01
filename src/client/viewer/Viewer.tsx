@@ -10,7 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { matchesShortcut, registerShortcuts } from "../app/shortcuts";
-import { prepareCommentAnchor } from "../discussions/commentOverlayStyle";
+import { prepareCommentAnchor } from "../reviews/commentOverlayStyle";
 import {
   viewerKeyCommand,
   viewerShortcutList,
@@ -72,13 +72,9 @@ import {
   type ScrollMode,
   type ViewerNavigation,
 } from "../navigation/viewerNavigation";
-import type { ReviewLine } from "../../shared/discussions/discussion";
-import {
-  syncLineComments,
-  type CommentSelection,
-  type LineThread,
-} from "../discussions/lineComments";
-import { LineThreadPicker } from "../discussions/LineThreadPicker";
+import type { ReviewLine } from "../../shared/reviews/reviewThreads";
+import { syncLineComments, type CommentSelection, type LineThread } from "../reviews/lineComments";
+import { LineThreadPicker } from "../reviews/LineThreadPicker";
 import { CollapseDeletedContext } from "../app/Settings";
 import { FileRail } from "../navigation/FileRail";
 import { prepareFileSlide, type FileSlide } from "./fileSlide";
@@ -86,29 +82,27 @@ import { highlightMovedLines } from "./movedLines";
 import { collapsedDeletionCSS, DiffSurface, semanticDividerCSS } from "./DiffSurface";
 import { useStableCallback, useTouchInput } from "../ui/reactHooks";
 import { importGroups, importGroupId } from "../folds/importFolds";
-import { useHunkProgress } from "../progress/useHunkProgress";
-import { useApprovalEdits } from "../progress/useApprovalEdits";
+import { useLogicalHunks } from "../reviews/useLogicalHunks";
+import { useApprovalEdits } from "../reviews/useApprovalEdits";
+import { viewerProgress } from "./viewerProgress";
+import { reviewedHighlights, syncReviewedHighlightsInDOM } from "./reviewedHighlights";
 import { approvalCSS, syncApprovalEditsInDOM } from "./approvalHighlights";
-import { useReconciliation } from "../progress/useReconciliation";
-import { isImportOnly, matchesHunk } from "../../shared/diffs/hunkIdentity";
+import { useReconciliation } from "../reviews/useReconciliation";
+import { isImportOnly } from "../../shared/diffs/hunkIdentity";
 import { SearchOverlay } from "../search/SearchOverlay";
 import { FilePicker } from "../navigation/FilePicker";
 import { FileSearch, useFileSearch } from "../search/FileSearch";
 import { paintFileSearch, type FileSearchMatch } from "../search/fileSearchMatches";
-import { useFollowUps } from "../progress/useFollowUps";
-import { followUpKey, type FollowUp } from "../../shared/progress/followUps";
-import { placeFollowUps } from "../progress/FollowUpList";
-import { FollowUpList } from "../progress/FollowUpList";
-import {
-  fileReviewed,
-  isAutoReviewedFile,
-  isReviewableTextHunk,
-} from "../../shared/progress/hunkProgress";
+import { useFollowUps } from "../reviews/useFollowUps";
+import { followUpKey, type FollowUp } from "../../shared/reviews/followUps";
+import { placeFollowUps } from "../reviews/FollowUpList";
+import { FollowUpList } from "../reviews/FollowUpList";
+import { isAutoReviewedFile } from "../../shared/reviews/logicalHunks";
 import { useActivity } from "../resources/activity";
 import { activityKeys } from "../resources/activityKeys";
-import { ReviewProgress, ReviewProgressTarget } from "../progress/ReviewProgress";
+import { ReviewProgress, ReviewProgressTarget } from "../reviews/ReviewProgress";
 import { ProgressRing } from "../ui/ProgressRing";
-import { FileComments } from "../discussions/FileComments";
+import { FileComments } from "../reviews/FileComments";
 import { fileRouteNames } from "../navigation/fileRoute";
 import { useDiffEditing, type DiffEditingProps } from "./useDiffEditing";
 import { canEditDiff } from "./fullSourceDiff";
@@ -120,8 +114,8 @@ import { useCursorScroll } from "./useCursorScroll";
 import { useTouchCursor } from "./useTouchCursor";
 import { TouchControls } from "./TouchControls";
 import { HistoricalDiff } from "./HistoricalDiff";
-import { useHunkHistory } from "../progress/useHunkHistory";
-import { useSinceReview } from "../pullRequests/useSinceReview";
+import { useLogicalHunkObservations } from "../reviews/useLogicalHunkObservations";
+import { useSinceReview } from "../prs/useSinceReview";
 import { useReviewSymbols, type ReviewSymbolSource } from "../symbols/useReviewSymbols";
 import { SymbolPicker } from "../symbols/SymbolPicker";
 import { TestPicker } from "../symbols/TestPicker";
@@ -208,7 +202,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     props.comparisonBase ?? null,
     files[index]?.name ?? "",
   );
-  const progress = useHunkProgress(files, props.review, props.progressHead);
+  const progress = useLogicalHunks(files, props.review, props.progressHead);
   const collapseOld = useContext(CollapseDeletedContext);
   const [frozen, setFrozen] = useState<FrozenLocation>();
   const [historical, setHistorical] = useState<{
@@ -216,7 +210,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
     location?: ReviewLine;
     request: number;
   }>();
-  const history = useHunkHistory(
+  const history = useLogicalHunkObservations(
     props.historical ? props.review : undefined,
     props.progressHead,
     props.comparisonBase ?? "",
@@ -402,24 +396,18 @@ export function Viewer(props: ViewerProps): JSX.Element {
     reveal.deletions || reveal.deletionPeek ? selectedLocation : undefined,
     selectedLocation,
   );
-  const reviewableHunks = useMemo(() => {
+  // Cursor movement must not reclassify every file in a large review.
+  const { reviewableHunks, totalReviewedHunks, reviewedPaths, byFile } = useMemo(() => {
     const groups = files.map((entry) => importGroups(entry, sources.contentsOf(entry)));
-    return progress.hunks.filter((hunk) => isReviewableTextHunk(hunk, groups));
-  }, [files, progress.hunks, sources.version]);
-  const fileHunks = useMemo(
-    () => reviewableHunks.filter((hunk) => hunk.fileIndex === index),
-    [reviewableHunks, index],
-  );
-  const reviewedHunkCount = fileHunks.filter(progress.reviewed).length;
-  const totalReviewedHunks = reviewableHunks.filter(progress.reviewed).length;
-  const fileHunkProgress = useMemo(() => {
-    const counts = files.map(() => ({ reviewed: 0, total: 0 }));
-    for (const hunk of reviewableHunks) {
-      counts[hunk.fileIndex].total++;
-      if (progress.reviewed(hunk)) counts[hunk.fileIndex].reviewed++;
-    }
-    return counts;
-  }, [files, reviewableHunks, progress.reviewed]);
+    return viewerProgress(files, groups, props.review ? progress : undefined);
+  }, [files, sources.version, alias, progress.hunks, progress.metadata, progress.reviewed]);
+  const {
+    hunks: fileHunks,
+    reviewed: reviewedHunkCount,
+    total: fileHunkCount,
+    complete: isFileReviewed,
+  } = byFile[index];
+  const reviewedFileCount = reviewedPaths.size;
   const followUpTargets = useMemo(
     () => placeFollowUps(followUps.items, progress.hunks, files),
     [followUps.items, progress.hunks, files],
@@ -446,56 +434,24 @@ export function Viewer(props: ViewerProps): JSX.Element {
   // Individual commit views have navigation stops but no saved review progress.
   const starts = useMemo(() => hunkStarts(file, false), [file]);
   const currentHunkIndex = cursorHunk(nav, structure, starts);
-  const currentHunk = progress.hunks.find(
-    (hunk) => hunk.fileIndex === index && hunk.hunkIndex === currentHunkIndex,
+  const renderedHunks = useMemo(
+    () => progress.hunks.filter((hunk) => hunk.fileIndex === index),
+    [progress.hunks, index],
   );
-  const hunkReviewed = currentHunk && progress.reviewed(currentHunk);
-  // Cursor movement must not reclassify every file in a large review.
-  const reviewedPaths = useMemo(
-    () =>
-      new Set(
-        props.review
-          ? files.filter((entry, fileIndex) => isFileReviewed(fileIndex)).map((entry) => entry.name)
-          : [],
-      ),
-    [files, reviewableHunks, progress.metadata, progress.reviewed, alias],
-  );
-  const reviewedFileCount = reviewedPaths.size;
+  const currentHunk = renderedHunks.find((hunk) => hunk.hunkIndex === currentHunkIndex);
+  const hunkReviewed = Boolean(currentHunk && progress.reviewed(currentHunk));
   const dividerCSS = useMemo(() => semanticDividerCSS(file), [file]);
-  const reviewedCSS = useMemo(() => {
-    // `rules` selects the code in reviewed hunks, and `numbers` selects the line numbers beside it.
-    const rules: string[] = [];
-    const numbers: string[] = [];
-    for (const hunk of progress.hunks.filter(
-      (entry) => entry.fileIndex === index && progress.reviewed(entry),
-    )) {
-      // Source line numbers remain stable when Pierre hydrates omitted context.
-      for (let row = hunk.start; row <= hunk.end; row++) {
-        const location = lineLocation(file, row);
-        if (!location) continue;
-        const type = changeTypeSelector(location);
-        rules.push(`[data-line="${location.line}"]${type}`);
-        // Dim only the number. Its gutter cell also holds the current hunk's bar and the comment badge,
-        // so dimming the whole cell would dim them too.
-        numbers.push(`[data-column-number="${location.line}"]${type} > [data-line-number-content]`);
-      }
-    }
-    const accents: string[] = [];
-    for (const hunk of progress.hunks.filter(
-      (entry) =>
-        entry.fileIndex === index &&
-        historicalHunks.some(
-          (unit) => unit.present && unit.sinceReview === "new" && matchesHunk(unit, entry),
-        ),
-    )) {
-      for (let row = hunk.start; row <= hunk.end; row++) {
-        const location = lineLocation(file, row);
-        if (location)
-          accents.push(`[data-column-number="${location.line}"]${changeTypeSelector(location)}`);
-      }
-    }
-    return `${rules.length ? `${rules.join(",")} { box-shadow: inset -4px 0 #6caa87; }\n${[...rules, ...numbers].join(",")} { opacity: .58; }` : ""}\n${accents.length ? `${accents.join(",")} { box-shadow: inset 3px 0 #c599e8; --biff-history-width: 3px; }` : ""}`;
-  }, [progress.hunks, progress.reviewed, index, file, historicalHunks]);
+  const highlights = useMemo(
+    () =>
+      reviewedHighlights(
+        file,
+        renderedHunks,
+        progress.reviewed,
+        historicalHunks,
+        followUps.hasHunk,
+      ),
+    [file, renderedHunks, progress.reviewed, historicalHunks, followUps.items],
+  );
   // Approving and rendering need only this browser's approvals, hunks, and import source. The server's
   // reconciliation job feeds background totals and GitHub's Viewed checkbox, so the file never waits for it.
   const sourceReady =
@@ -555,7 +511,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
       activeDiff.current = instance.fileDiff ?? file;
       pendingLayoutRender.current = false;
       if (instance instanceof VirtualizedFileDiff) diffInstance.current = instance;
-      syncReviewedStyle(node);
+      syncReviewedHighlightsInDOM(node, highlights, starts, currentHunkIndex, hunkReviewed);
       highlightMovedLines(node, file);
       syncApprovalEditsInDOM(node, approvalEdits);
       syncLineComments(
@@ -601,8 +557,9 @@ export function Viewer(props: ViewerProps): JSX.Element {
 
   useLayoutEffect(() => {
     const container = diffContainer(viewport.current);
-    if (container) syncReviewedStyle(container);
-  }, [reviewedCSS, followUps.items, file, currentHunkIndex, hunkReviewed]);
+    if (container)
+      syncReviewedHighlightsInDOM(container, highlights, starts, currentHunkIndex, hunkReviewed);
+  }, [highlights, starts, currentHunkIndex, hunkReviewed]);
 
   // Approval data can change without Pierre rendering. Update the mounted rows.
   useLayoutEffect(() => {
@@ -612,61 +569,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
       CSS.highlights.delete("biff-approval");
     };
   }, [approvalEdits, file]);
-
-  /** Include layout-effect updates as well as the renderer's post-processing callback. */
-  function syncReviewedStyle(container: HTMLElement) {
-    updateReviewedStyle(container);
-  }
-
-  /** Progress only changes paint; keep it out of Pierre's options to avoid rebuilding rows mid-scroll. */
-  function updateReviewedStyle(container: HTMLElement) {
-    const root = container.shadowRoot;
-    if (!root) return;
-    let style = root.querySelector<HTMLStyleElement>("[data-reviewed-style]");
-    if (!style) {
-      style = document.createElement("style");
-      style.dataset.reviewedStyle = "";
-      root.append(style);
-    }
-    if (style.textContent !== reviewedCSS) style.textContent = reviewedCSS;
-    root.querySelectorAll("[data-follow-up-hunk]").forEach((marker) => marker.remove());
-    const flaggedLines = new Set<string>();
-    for (const hunk of progress.hunks.filter(
-      (entry) => entry.fileIndex === index && followUps.hasHunk(entry),
-    )) {
-      // Source coordinates keep every changed row flagged after context expansion.
-      for (let row = hunk.start; row <= hunk.end; row++) {
-        const location = lineLocation(file, row);
-        if (location)
-          flaggedLines.add(
-            `change-${location.side === "LEFT" ? "deletion" : "addition"}:${location.line}`,
-          );
-      }
-    }
-    // Only changed rows get the bar. I.e. with starts [3, 10], the first hunk stops
-    // before row 10 even if both hunks belong to one uninterrupted block of additions.
-    // The final hunk includes every remaining changed row.
-    const start = starts[currentHunkIndex];
-    const next = starts[currentHunkIndex + 1] ?? Infinity;
-    for (const gutter of root.querySelectorAll<HTMLElement>("[data-gutter] > [data-line-index]")) {
-      const row = rowLineIndex(gutter);
-      if (row >= start && row < next && gutter.dataset.lineType?.startsWith("change-")) {
-        gutter.dataset.biffHunkFocus = hunkReviewed ? "reviewed" : "unreviewed";
-      } else {
-        delete gutter.dataset.biffHunkFocus;
-      }
-      if (!flaggedLines.has(`${gutter.dataset.lineType}:${gutter.dataset.columnNumber}`)) continue;
-      gutter.style.position = "relative";
-      const marker = document.createElement("span");
-      marker.dataset.followUpHunk = "";
-      marker.textContent = "!";
-      marker.title = "Follow-up hunk";
-      marker.setAttribute("aria-label", "Follow-up hunk");
-      marker.style.cssText =
-        "position:absolute;right:1px;top:50%;transform:translateY(-50%);color:#f0c77a;font-weight:800;pointer-events:none";
-      gutter.append(marker);
-    }
-  }
 
   useEffect(() => () => fileSlide.current?.slide.cancel(), []);
 
@@ -1021,17 +923,6 @@ export function Viewer(props: ViewerProps): JSX.Element {
     // or identifying its hunks. Stay on this file then, so the reader can see it isn't approved.
     if (!progress.saveFile(index, true)) return;
     if (index + 1 < files.length) selectFile(index + 1);
-  }
-
-  /** File state is derived from text hunks and explicit non-text review units. */
-  function isFileReviewed(fileIndex: number): boolean {
-    const entry = files[fileIndex];
-    const hunks = reviewableHunks.filter((hunk) => hunk.fileIndex === fileIndex);
-    return fileReviewed(
-      entry.name,
-      [...hunks, ...progress.metadata.filter((unit) => unit.path === entry.name)],
-      progress.reviewed,
-    );
   }
 
   /** Step through readable rows, skipping collapsed deletion strips. */
@@ -1653,11 +1544,11 @@ export function Viewer(props: ViewerProps): JSX.Element {
                   props.review && (
                     <FileReviewToggle
                       path={file.name}
-                      reviewed={sourceReady && isFileReviewed(index)}
+                      reviewed={sourceReady && isFileReviewed}
                       ready={progress.ready && sourceReady}
                       loading={!sourceReady}
-                      fraction={fileHunks.length ? reviewedHunkCount / fileHunks.length : undefined}
-                      onToggle={() => progress.saveFile(index, !isFileReviewed(index))}
+                      fraction={fileHunkCount ? reviewedHunkCount / fileHunkCount : undefined}
+                      onToggle={() => progress.saveFile(index, !isFileReviewed)}
                     />
                   )
                 }
@@ -1666,7 +1557,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
                     <FileHunkProgress
                       path={file.name}
                       reviewed={reviewedHunkCount}
-                      total={fileHunks.length}
+                      total={fileHunkCount}
                       ready={progress.ready}
                     />
                   )
@@ -1880,7 +1771,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
               }
               approval={
                 props.review && {
-                  approved: Boolean(hunkReviewed),
+                  approved: hunkReviewed,
                   // Some hunks don't need review, such as import changes and lockfiles.
                   disabled:
                     !currentHunk ||
@@ -1903,7 +1794,7 @@ export function Viewer(props: ViewerProps): JSX.Element {
             files={files}
             index={index}
             reviewedPaths={reviewedPaths}
-            hunkProgress={props.review ? fileHunkProgress : undefined}
+            hunkProgress={props.review ? byFile : undefined}
             progressReady={!props.review || progress.ready}
             onSelect={jumpToFile}
             onClose={() => setFilePicker(undefined)}
@@ -2080,11 +1971,6 @@ function FileHunkProgress(props: {
       <span aria-hidden="true">{props.ready ? `${props.reviewed}/${props.total}` : "…"}</span>
     </span>
   );
-}
-
-/** Select the renderer's rows for deleted or added lines, whichever side the changed line is on. */
-function changeTypeSelector(line: ReviewLine): string {
-  return `[data-line-type="change-${line.side === "LEFT" ? "deletion" : "addition"}"]`;
 }
 
 /** Run a key command, claiming the key so the browser and other shortcuts ignore it. */

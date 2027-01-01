@@ -1,9 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type {
-  PullRequest,
-  PullRequestStatus,
-  PullRequestSummary,
-} from "../../shared/pullRequests/pullRequests";
+import type { PullRequest, PullRequestStatus, PullRequestSummary } from "../../shared/prs/prs";
 import { prAlias } from "../../shared/reviews/reviewAliases";
 import { queryLatestDecisions } from "./prReviewStore";
 
