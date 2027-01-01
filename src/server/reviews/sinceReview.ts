@@ -38,37 +38,39 @@ export function captureSinceReview(
 }
 
 /**
- * Clear the review's since-review labels unless the reader's latest submitted review recorded its
- * head and base. A review submitted on github.com has no base, so labels from an older Biff review
- * no longer apply.
+ * Return the latest submitted review's comparison. If the head or base is missing, clear stale
+ * labels and return undefined. Pass `pr` when the caller already knows the linked PR.
+ *
+ * I.e. a review on github.com has no saved base, so labels from an older Biff review no longer apply.
  */
-export function invalidateSinceReview(db: Database, reviewId: ReviewId, viewer: string): void {
-  const pr = queryReviewPr(db, reviewId);
+export function invalidateSinceReview(
+  db: Database,
+  reviewId: ReviewId,
+  viewer: string,
+  pr = queryReviewPr(db, reviewId),
+): SinceReview["review"] {
   // A review not linked to a PR has no submitted review, so it has no since-review labels.
   const latest = pr ? queryLatestSubmittedReview(db, pr, viewer) : undefined;
-  if (!latest?.comparison_base_sha || !latest.commit_sha) updateSinceReviewCleared(db, reviewId);
+  if (!latest?.comparison_base_sha || !latest.commit_sha) {
+    updateSinceReviewCleared(db, reviewId);
+    return;
+  }
+  return {
+    id: latest.github_id,
+    head: latest.commit_sha,
+    base: latest.comparison_base_sha,
+    submittedAt: latest.submitted_at,
+  };
 }
 
 /**
  * The reader's latest submitted review, and each hunk labeled new or existing since it.
  *
- * `present` says the hunk is in the last comparison. A review without a recorded base has no
- * labels.
+ * `present` says the hunk is in the last comparison. Biff omits labels if the head or base is missing.
  */
 export function readSinceReview(db: Database, reviewId: ReviewId, viewer: string): SinceReview {
-  invalidateSinceReview(db, reviewId, viewer);
-  const pr = queryReviewPr(db, reviewId);
-  const latest = pr ? queryLatestSubmittedReview(db, pr, viewer) : undefined;
+  const review = invalidateSinceReview(db, reviewId, viewer);
   const current = queryReconciledCursors(db, reviewId);
-  const review =
-    latest?.comparison_base_sha && latest.commit_sha
-      ? {
-          id: latest.github_id,
-          head: latest.commit_sha,
-          base: latest.comparison_base_sha,
-          submittedAt: latest.submitted_at,
-        }
-      : undefined;
   return {
     review,
     head: current?.prHead ?? null,

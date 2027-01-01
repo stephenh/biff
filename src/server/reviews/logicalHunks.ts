@@ -11,7 +11,6 @@ import { isCurrentHunkGeneration, type HunkGeneration } from "./hunkGenerations"
 import { identifyPatchUnits, type HunkIdentity } from "../../shared/diffs/hunkIdentity";
 import { updateReviewableChanges } from "../stores/prUserStateStore";
 import { invalidateSinceReview } from "./sinceReview";
-import { queryLatestSubmittedReview } from "../stores/prReviewStore";
 import type { HunkText } from "../../shared/diffs/hunkText";
 import {
   upsertLogicalHunk,
@@ -107,11 +106,8 @@ export function recordLatestHunks(
       // The reviewable units at the previous PR head. A reviewable unit outside this
       // set is new work. With no previous head, `pr_head=NULL` matches nothing.
       const previousUnits = queryReviewableHunkIds(db, reviewId, previous?.prHead ?? null);
-      if (pr && viewer) invalidateSinceReview(db, reviewId, viewer);
-      // Truthy when the viewer has submitted a review with a known base. Then hunks
-      // seen for the first time are marked as new since that review.
-      const hasSubmittedReview =
-        pr && viewer && queryLatestSubmittedReview(db, pr, viewer)?.comparison_base_sha;
+      // Label new hunks only when Biff knows both sides of the submitted comparison.
+      const submittedReview = pr && viewer && invalidateSinceReview(db, reviewId, viewer, pr);
       // Completion must include units nobody has interacted with yet.
       const present = new Set<string>();
       let newReviewableChanges = false;
@@ -125,7 +121,7 @@ export function recordLatestHunks(
           if (base !== undefined) insertHunkObservation(db, id, head, base, hunk.text, observedAt);
         }
         present.add(id);
-        if (hasSubmittedReview) updateNewSinceReview(db, id);
+        if (submittedReview) updateNewSinceReview(db, id);
         if (hunk.reviewable && !previousUnits.has(id)) newReviewableChanges = true;
         // Only a classified PR diff sets `reviewable`; otherwise leave the stored flag.
         if (source === "pr" && hunk.reviewable !== undefined)
