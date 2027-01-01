@@ -90,11 +90,11 @@ export function createServices(
   };
 }
 
-/** Mark unfinished turns as interrupted and start inbox discovery once the daemon is listening. */
+/** Mark unfinished turns as interrupted and start refreshing the inbox once the daemon is listening. */
 export function startServices(services: Services): void {
   updateInterruptedRuns(services.storage.db);
   void services.managedWorkingCopies.cleanOrphans().catch(console.error);
-  services.inbox.start();
+  services.prSync.start();
 }
 
 /**
@@ -113,10 +113,10 @@ export async function stopServices(
   // A failed refresh has already reported itself; it must not stop the database from closing.
   const drained = Promise.allSettled([
     responses,
-    services.inbox.stop(),
+    services.inbox.drain(),
     services.agentRuns.stop(),
     services.managedWorkingCopies.stop(),
-    services.prSync.drain(),
+    services.prSync.stop(),
     settleReviewReconciliations(services.storage),
   ]);
   const timeout = Promise.withResolvers<void>();

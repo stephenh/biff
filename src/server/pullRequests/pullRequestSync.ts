@@ -1,6 +1,10 @@
 import type { Database } from "bun:sqlite";
-import type { PullRequestRead, TrackedPullRequest } from "../../shared/inbox/inbox";
-import type { PullRequest, PullRequestStatus } from "../../shared/pullRequests/pullRequests";
+import type { InboxTab, PullRequestRead, TrackedPullRequest } from "../../shared/inbox/inbox";
+import type {
+  PullRequest,
+  PullRequestStatus,
+  PullRequestSummary,
+} from "../../shared/pullRequests/pullRequests";
 import { conversationActivity } from "../../shared/discussions/commentActivity";
 import { errorMessage } from "../../shared/errors";
 import { prAlias } from "../../shared/reviewAlias";
@@ -11,7 +15,16 @@ import { notifyDiscussion } from "../discussions/discussionThreads";
 import { queryGitHubMessageUpdatedAt } from "../discussions/threadStore";
 import type { ThreadSync } from "../discussions/threadSync";
 import type { GitHubClient, GitHubThread } from "../github/githubClient";
-import { insertUserStateIfMissing } from "../inbox/inboxStore";
+import {
+  insertUserStateIfMissing,
+  queryInboxQueue,
+  queryPersonal,
+  queryTrackedPrsByCheck,
+  storeQueue,
+  updateUnarchived,
+  upsertQueueError,
+  upsertTrackedPr,
+} from "../inbox/inboxStore";
 import { saveLifecycle, type Lifecycle } from "../inbox/lifecycle";
 import { followLatestReview } from "../inbox/newChanges";
 import { clearAbsentPrFollowUps, reconcileFollowUpThreads } from "../progress/followUps";
@@ -24,7 +37,9 @@ import {
   queryHasPullRequest,
   queryOpenPullRequests,
   queryPullRequestRow,
+  queryViewerRequestedAt,
   storeOverview,
+  storeSummary,
   updateConversationImport,
   updateConversationRefreshedAt,
   updateConversationStale,
@@ -33,8 +48,19 @@ import {
   updateStatus,
 } from "./pullRequestStore";
 
+/** How old a PR's saved data may get while the PR is on screen. */
+const pageInterval = 60_000;
+/** How old a tab's saved list must be before Biff refreshes it, and how often the timer checks. */
+const tabInterval = 120_000;
 /** How long to wait before listing a repository's open PRs again. */
 const listInterval = 120_000;
+/**
+ * How long to wait after a failed refresh of a PR or a tab before the next automatic one.
+ *
+ * The browser polls every 3 seconds. Without this wait, each poll during a GitHub outage would try again.
+ */
+const failureCooldown = 120_000;
+const day = 86_400_000;
 
 /**
  * What GitHub said about a PR just before its details sync.
@@ -49,23 +75,32 @@ interface SeenPullRequest {
 }
 
 /**
- * Copies PRs from GitHub into SQLite, for every feature that shows them.
+ * Decides when to refresh PRs from GitHub, and saves them in SQLite for every feature that shows them.
  *
- * The inbox decides which PRs to read in batches, and the PR page asks for the PR on screen. Both sync
- * a PR's comments, threads and follow-ups here, so neither downloads what the other just saved.
+ * The inbox and the PR page read the saved PRs. Each read also calls `refreshStaleTabs` or `refreshIfStale`,
+ * which refreshes old data in the background. A timer refreshes the inbox too, even with no browser open.
  */
 export class PullRequestSync {
-  /** Running work: a page refresh by the PR's alias, an inbox sync by `details:<alias>`, or a `listKey`. */
+  /**
+   * Running work, by key:
+   * - a page refresh, by the PR's alias
+   * - an inbox sync of one PR, by `details:<alias>`
+   * - a tab's refresh, by `tabKey`
+   * - a refresh of a repository's open PRs, by `listKey`
+   */
   private pending = new Map<string, Promise<void>>();
   /**
-   * The last failure of each open-PR list and each unsaved PR, by the same keys. A saved PR's row holds
-   * its own.
+   * The last failure of each tab, each open-PR list and each unsaved PR, by the same keys. A saved PR's
+   * row holds its own.
    */
   private failures = new Map<string, { error: string; at: number }>();
   /** When Biff last started to list each repository's open PRs, by `listKey`. */
   private listedAt = new Map<string, number>();
   /** Aliases of PRs whose next refresh downloads the whole conversation; see `refresh`. */
   private forced = new Set<string>();
+  /** Tabs whose running refresh also reads manually archived PRs. */
+  private includingArchives = new Set<InboxTab>();
+  private timer?: ReturnType<typeof setInterval>;
 
   constructor(
     private storage: Storage,
@@ -78,10 +113,93 @@ export class PullRequestSync {
       | "verifiedPrDiff"
       | "openPullRequests"
       | "trackedPullRequests"
+      | "searchPullRequests"
     >,
     private threadSync: Pick<ThreadSync, "refresh">,
     private now: () => number = Date.now,
   ) {}
+
+  /** Refresh the inbox tabs that are due, now and on a two-minute timer, even with no browser open. */
+  start(): void {
+    if (this.timer) return;
+    this.timer = setInterval(() => this.refreshStaleTabs(), tabInterval);
+    this.timer.unref();
+    this.refreshStaleTabs();
+  }
+
+  /** Stop the timer, then wait for the refreshes that already started. */
+  async stop(): Promise<void> {
+    clearInterval(this.timer);
+    this.timer = undefined;
+    await this.drain();
+  }
+
+  /**
+   * Refresh each inbox tab whose saved list is missing or at least two minutes old, in the background.
+   *
+   * After a tab's refresh fails, this leaves the tab alone for two minutes.
+   */
+  refreshStaleTabs(): void {
+    for (const tab of ["authored", "requested"] as const) {
+      const savedAt = queryInboxQueue(this.storage.db, tab)?.updated_at_ms;
+      if (this.isDue(savedAt, tabInterval, this.tabState(tab).failure)) void this.refreshTab(tab);
+    }
+  }
+
+  /**
+   * Refresh one inbox tab from GitHub: its list of PRs, then each PR's comments, threads and follow-ups.
+   *
+   * A call while the tab refreshes joins that refresh. It never rejects; on failure, it saves the tab's
+   * error.
+   *
+   * By default it skips finished PRs that aren't due (see `isFinishedPrDue`), and manually archived PRs that
+   * are missing from GitHub's search results. `includeArchived` reads both. If the running refresh skips
+   * them, this runs again after it.
+   */
+  refreshTab(tab: InboxTab, includeArchived = false): Promise<void> {
+    const key = tabKey(tab);
+    const running = this.pending.get(key);
+    if (running && includeArchived && !this.includingArchives.has(tab))
+      return running.then(() => this.refreshTab(tab, true));
+    if (includeArchived) this.includingArchives.add(tab);
+    return this.run(
+      key,
+      () => this.fetchTab(tab, includeArchived).finally(() => this.includingArchives.delete(tab)),
+      (error) => {
+        this.saveFailure(key, error);
+        upsertQueueError(this.storage.db, tab, error);
+      },
+    );
+  }
+
+  /** Whether a refresh of the inbox tab is running, and its last failure. */
+  tabState(tab: InboxTab): SyncState {
+    return this.state(tabKey(tab));
+  }
+
+  /**
+   * When the reader opens a PR by URL, keep it in the inbox and sync it.
+   *
+   * It rejects when GitHub has no such PR.
+   */
+  async track(repo: string, number: number): Promise<void> {
+    const [read] = await this.github.trackedPullRequests([prAlias(repo, number)]);
+    if (!read) throw new Error("PR not found");
+    this.storage.db.transaction(() => this.saveInboxRead(read))();
+    await this.syncDetails(read);
+  }
+
+  /**
+   * Refresh the PR on screen in the background, when its saved data is missing or at least a minute old.
+   *
+   * `savedAt` is when Biff saved the page's data, in epoch ms. It's missing when Biff has no data, or saved
+   * it as another account. After a sync of the PR fails, this waits two minutes before it refreshes the PR
+   * again.
+   */
+  refreshIfStale(repo: string, number: number, savedAt: number | null | undefined): void {
+    if (this.isDue(savedAt, pageInterval, this.refreshState(repo, number).failure))
+      void this.refresh(repo, number);
+  }
 
   /**
    * Refresh one PR from GitHub in the background. A call while one runs joins it.
@@ -100,7 +218,7 @@ export class PullRequestSync {
     // The list is large, and the PRs in a stack share it, so read it at most once per interval.
     if (this.now() - (this.listedAt.get(listKey(repo)) ?? 0) >= listInterval)
       this.refreshOpenPullRequests(repo);
-    return this.start(
+    return this.run(
       alias,
       async () => {
         // A running refresh may have downloaded the conversation before the reader's reply reached
@@ -117,10 +235,10 @@ export class PullRequestSync {
    *
    * It never rejects; on failure, it saves the PR's refresh error.
    */
-  syncDetails(read: PullRequestRead): Promise<void> {
+  private syncDetails(read: PullRequestRead): Promise<void> {
     const repo = read.pr.repository.nameWithOwner;
     const alias = prAlias(repo, read.pr.number);
-    return this.start(
+    return this.run(
       `details:${alias}`,
       () =>
         this.oneAtATime(alias, () =>
@@ -142,7 +260,7 @@ export class PullRequestSync {
   /** Refresh the repository's open PRs in the background, unless a refresh is already running. */
   refreshOpenPullRequests(repo: string): void {
     const key = listKey(repo);
-    void this.start(
+    void this.run(
       key,
       () => {
         this.listedAt.set(key, this.now());
@@ -175,7 +293,7 @@ export class PullRequestSync {
    * `lifecycle` is undefined when GitHub's answer has no state; the saved state then stays. Call this in a
    * transaction, after saving the PR's summary.
    */
-  saveStatus(alias: string, status: PullRequestStatus, lifecycle?: Lifecycle): void {
+  private saveStatus(alias: string, status: PullRequestStatus, lifecycle?: Lifecycle): void {
     const db = this.storage.db;
     // Save the state before `updateStatus` replaces the review request that Shipped reads.
     if (lifecycle) saveLifecycle(this.storage, this.viewer, alias, lifecycle, this.now());
@@ -365,6 +483,64 @@ export class PullRequestSync {
   }
 
   /**
+   * Refresh one tab: find its PRs, save the tab's list, then sync each PR's details.
+   *
+   * It saves the list before the details, so a first load can show PRs while their comments still load.
+   */
+  private async fetchTab(tab: InboxTab, includeArchived: boolean): Promise<void> {
+    const db = this.storage.db;
+    const found = await this.github.searchPullRequests(tab);
+    const foundIds = new Set(found.map(readAlias));
+
+    // The search finds only open PRs, and at most 100. So also read the tab's other PRs, whose state or
+    // comments may have changed since. Skip PRs that the reader archived. Still read PRs that Biff archived,
+    // because a new reply brings them back. `others` is sorted by last check, oldest first.
+    const others = queryTrackedPrsByCheck(db, tab).filter(
+      (pr) =>
+        !foundIds.has(pr.id) && (includeArchived || queryPersonal(db, pr.id).archivedAt === null),
+    );
+    const open = others.filter((pr) => pr.state === "OPEN");
+    // A tab can have hundreds of finished PRs. Read at most 25 of those per refresh, and leave the rest for
+    // the next ones. I.e. with 60 due, three refreshes read 25, 25 and 10. `includeArchived` has no such
+    // limit: the reader asked for the whole archive.
+    const now = this.now();
+    const due = others.filter(
+      (pr) => pr.state !== "OPEN" && isFinishedPrDue(pr, now, includeArchived),
+    );
+    const ids = [...open, ...(includeArchived ? due : due.slice(0, 25))].map((pr) => pr.id);
+    const known = ids.length ? await this.github.trackedPullRequests(ids) : [];
+
+    const reads = [...found, ...known];
+    db.transaction(() => {
+      for (const read of found) this.saveInboxRead({ ...read, state: "OPEN", tab });
+      for (const read of known) this.saveInboxRead({ ...read, tab });
+      storeQueue(db, tab, this.now(), foundIds);
+    })();
+
+    // Sync at most three PRs at once, because each one can start several `gh` processes. `syncDetails` saves
+    // its own failure, so one PR can't stop the others.
+    await forEachLimited(reads, 3, (read) => this.syncDetails(read));
+  }
+
+  /**
+   * Save what the inbox's query returned about a PR: its summary, overview, state and status.
+   */
+  private saveInboxRead(read: TrackedPullRequest): void {
+    const db = this.storage.db;
+    const alias = readAlias(read);
+    storeSummary(db, read.pr);
+    if (read.overview)
+      storeOverview(db, read.pr.repository.nameWithOwner, read.overview, this.now());
+    this.saveStatus(alias, read.status, read);
+    upsertTrackedPr(db, alias, read.tab, this.now());
+    // A review request newer than a manual archive unarchives the PR, and ends any snooze. Replies and pushes
+    // don't. `queryViewerRequestedAt` returns only requests newer than the archive. I.e. after an archive at
+    // 10:00, a request at 10:05 unarchives the PR.
+    if (read.state === "OPEN" && queryViewerRequestedAt(db, alias, this.viewer) !== undefined)
+      updateUnarchived(db, alias);
+  }
+
+  /**
    * Save the repository's open PRs, and the new state of each saved PR that has since closed or merged.
    *
    * The inbox's searches miss some stacked PRs, such as a teammate's draft.
@@ -414,7 +590,7 @@ export class PullRequestSync {
    *
    * The returned promise never rejects; `failed` gets the error message.
    */
-  private start(
+  private run(
     key: string,
     work: () => Promise<void>,
     failed: (error: string) => void,
@@ -439,6 +615,20 @@ export class PullRequestSync {
     return this.storage.serialize(`github-read:${alias}`, work);
   }
 
+  /**
+   * Whether to refresh data that is missing or at least `interval` old.
+   *
+   * It waits `failureCooldown` after a failure.
+   */
+  private isDue(
+    savedAt: number | null | undefined,
+    interval: number,
+    failure: SyncState["failure"],
+  ): boolean {
+    const coolingDown = failure !== undefined && this.now() - failure.at < failureCooldown;
+    return !coolingDown && this.now() - (savedAt ?? 0) >= interval;
+  }
+
   /** The state of the work under `key` in `pending` and `failures`. */
   private state(key: string): SyncState {
     return { refreshing: this.pending.has(key), failure: this.failures.get(key) };
@@ -451,7 +641,7 @@ export class PullRequestSync {
     else this.saveFailure(alias, error);
   }
 
-  /** Remember a failed refresh in memory, for at most 128 PRs and repositories. */
+  /** Remember a failed refresh in memory, for at most 128 PRs, tabs and repositories. */
   private saveFailure(key: string, error: string): void {
     this.failures.set(key, { error, at: this.now() });
     if (this.failures.size > 128) this.failures.delete(this.failures.keys().next().value!);
@@ -462,6 +652,37 @@ export class PullRequestSync {
 export interface SyncState {
   refreshing: boolean;
   failure?: { error: string; at: number };
+}
+
+/**
+ * Whether the inbox should read a merged or closed PR again, to notice late comments.
+ *
+ * Late comments get rarer as a PR ages, so the wait between reads grows. It is 1/24 of the time since the
+ * PR closed, and at least 30 minutes. I.e. one day after a merge, Biff reads the PR every hour. Two weeks
+ * after, it reads the PR every 14 hours. `skipWait` reads it now.
+ *
+ * After 90 days the inbox stops reading the PR, even with `skipWait`. Biff then notices a late comment only
+ * when the reader opens the PR.
+ */
+function isFinishedPrDue(
+  pr: { closed_at_ms: number | null; checked_at_ms: number | null },
+  now: number,
+  skipWait: boolean,
+): boolean {
+  // `saveLifecycle` gives every finished PR a closing time.
+  const age = now - pr.closed_at_ms!;
+  if (age > 90 * day) return false;
+  return skipWait || now - (pr.checked_at_ms ?? 0) >= Math.max(30 * 60_000, age / 24);
+}
+
+/** The alias of the PR in one of the inbox's GitHub reads. */
+function readAlias(read: { pr: PullRequestSummary }): string {
+  return prAlias(read.pr.repository.nameWithOwner, read.pr.number);
+}
+
+/** The key of an inbox tab's refresh in `pending` and `failures`. */
+function tabKey(tab: InboxTab): string {
+  return `tab:${tab}`;
 }
 
 /** The key of a repository's open-PR refresh in `pending` and `failures`. */

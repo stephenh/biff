@@ -5,7 +5,6 @@ import { readConversation } from "../../../src/server/pullRequests/conversation"
 import { queryPullRequestRow } from "../../../src/server/pullRequests/pullRequestStore";
 import type { GitHubComment } from "../../../src/shared/discussions/githubComments";
 import { FakeGitHub, idleThreadSync, type FakePullRequest } from "../../fakes/FakeGitHub";
-import { openInbox } from "../../support/openInbox";
 
 describe("pullRequestSync", () => {
   let storage: Storage;
@@ -78,7 +77,7 @@ describe("pullRequestSync", () => {
     // Given GitHub can no longer serve the conversation
     github.fail("conversation", "GitHub offline");
     // When the inbox reads the unchanged PR
-    await openInbox(storage, "reviewer", github).track("example/repo", 1);
+    await sync.track("example/repo", 1);
     // Then the inbox has nothing to download, so it reports no error
     expect(queryPullRequestRow(storage.db, alias)?.refresh_error).toBeNull();
   });
@@ -90,8 +89,9 @@ describe("pullRequestSync", () => {
     await sync.refresh("example/repo", 1);
     // And GitHub can no longer serve the conversation
     github.fail("conversation", "GitHub offline");
-    // When the inbox syncs the PR's details from its older read
-    await sync.syncDetails(older);
+    // When the inbox syncs the PR from its older read
+    github.trackedPullRequests = async () => [older];
+    await sync.track("example/repo", 1);
     // Then the inbox has nothing to download, so it reports no error
     expect(queryPullRequestRow(storage.db, alias)?.refresh_error).toBeNull();
   });

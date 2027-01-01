@@ -244,12 +244,23 @@ shared across browser tabs, browsers and restarts.
 - GitHub's search returns at most 100 PRs per tab, and the list says so when it hits
   that limit. PRs Biff has seen stay in their tab after they leave the search
   results, so replies, follow-ups, and new reviewable changes can bring them back.
-- Biff refreshes both tabs from GitHub every two minutes, even with no browser
-  open. It checks completed PRs less often, at most every thirty minutes each, so a
-  reply on an old merged PR can take longer to appear. Automatically archived PRs
-  are still checked, so new replies can reactivate them.
-- Manually archived PRs that no longer match the search are not checked. Retry in
-  Activity while viewing Archived checks them too.
+- Only Biff's server reads GitHub. It refreshes a tab in the background when the tab's
+  saved list is at least two minutes old. Two things make the server check that:
+  - **An open inbox.** The browser asks the server for the saved list every three
+    seconds, and the server checks both tabs each time. So they refresh about every two
+    minutes. A hidden browser tab doesn't ask.
+  - **A timer in the server.** It checks every two minutes, even with no browser open. A
+    list that the last check refreshed is still slightly under two minutes old at the
+    next one. So with only the timer, the tabs refresh about every four minutes.
+- Biff checks a finished PR less often as it ages: every thirty minutes at first,
+  every hour a day after it closed, and every 14 hours after two weeks. So a reply on
+  an old merged PR can take longer to appear. Biff also checks automatically archived
+  PRs, so new replies can reactivate them.
+- Ninety days after a PR closes, the inbox stops checking it. Biff then shows a new
+  reply only after I open the PR.
+- Biff doesn't check manually archived PRs that are missing from the search results.
+  Retry in Activity while viewing Archived checks them too, within the same ninety
+  days.
 - The open inbox shows saved changes within three seconds, including read receipts,
   follow-up changes, and automatic archival or reactivation.
 - A failed refresh keeps the saved rows and shows **Refresh failed** on the PR,

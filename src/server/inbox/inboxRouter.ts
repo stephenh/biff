@@ -52,7 +52,8 @@ export const inboxRouter = router({
   /**
    * Start a GitHub sync of one tab, without waiting for it.
    *
-   * When `archived` is true, the sync reads every archived PR in the tab. Otherwise it skips
+   * When `archived` is true, the sync also reads the tab's archived PRs, except those that closed over 90
+   * days ago. Otherwise it skips
    * manually archived PRs that no longer match GitHub's search.
    */
   refresh: procedure

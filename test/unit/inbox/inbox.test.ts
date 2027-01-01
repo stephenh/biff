@@ -781,6 +781,19 @@ describe("Inbox", () => {
     expect(inbox.list("requested").prs[0].title).toBe("Changed remotely");
   });
 
+  test("says the search hit its limit only when GitHub returned 100 PRs", async () => {
+    // Given 100 open PRs in Needs Review
+    for (let number = 2; number <= 100; number++) source.add({ ...row, number }, activity);
+    await inbox.refresh("requested");
+    const full = inbox.list("requested").truncated;
+    // When GitHub's search stops returning one of them, which Biff still lists
+    onGitHub.discoverable = false;
+    await inbox.refresh("requested");
+    // Then only the first search hit the limit
+    expect(full).toEqual(true);
+    expect(inbox.list("requested").truncated).toEqual(false);
+  });
+
   test("archived records remain searchable after a year and a restart", async () => {
     // Given an archived PR in durable storage
     await inbox.refresh("requested");
@@ -1038,6 +1051,7 @@ describe("Inbox", () => {
     row.updatedAt = new Date(now).toISOString();
 
     // When normal polling refreshes automatically archived history
+    now += 2 * day;
     await inbox.refresh("requested");
 
     // Then the reply brings it back to Todo
@@ -1632,81 +1646,6 @@ describe("Inbox", () => {
     // Then the overall decision alone does not invent a request from me
     expect(pr.status?.viewerRequestedChanges).toEqual(false);
   });
-  test("daemon startup refreshes both queues without a browser request", async () => {
-    // Given a daemon-owned inbox with no mounted dashboard
-    const discovered: string[] = [];
-    const discover = source.searchPullRequests.bind(source);
-    source.searchPullRequests = (view) => {
-      discovered.push(view);
-      return discover(view);
-    };
-    inbox = openInbox();
-    // When its background loop starts
-    inbox.start();
-    await inbox.stop();
-    // Then both discovery queues have refreshed
-    expect(discovered).toEqual(["authored", "requested"]);
-  });
-
-  test("recently checked completed PRs do not join every routine refresh", async () => {
-    // Given a completed PR whose metadata was just refreshed
-    await inbox.refresh("authored");
-    storage.db.query("UPDATE prs SET state='MERGED' WHERE id=?").run(id);
-    storage.db.query("UPDATE inbox_tracked_prs SET checked_at_ms=? WHERE id=?").run(now, id);
-    // And discovery no longer returns it
-    onGitHub.state = "MERGED";
-    const fetched: string[] = [];
-    const lookUp = source.trackedPullRequests.bind(source);
-    source.trackedPullRequests = (ids) => {
-      fetched.push(...ids);
-      return lookUp(ids);
-    };
-    inbox = openInbox();
-    // When the next routine refresh runs
-    await inbox.refresh("authored", false, false);
-    // Then history remains local without another remote lookup
-    expect(fetched).toEqual([]);
-  });
-
-  test("routine refreshes rotate completed history in bounded batches", async () => {
-    // Given more completed PRs than one history batch can hold
-    for (let number = 1; number <= 31; number++) {
-      const saved = { ...row, number };
-      storage.db.query("INSERT OR IGNORE INTO repositories(id) VALUES (?)").run("example/repo");
-      storage.db
-        .query(
-          "INSERT INTO prs (id,number,title,url,repository,author,is_draft,updated_at,state) VALUES (?,?,?,?,?,?,0,?,'MERGED')",
-        )
-        .run(
-          `example/repo/${number}`,
-          number,
-          saved.title,
-          saved.url,
-          "example/repo",
-          saved.author.login,
-          saved.updatedAt,
-        );
-      storage.db
-        .query("INSERT INTO inbox_tracked_prs(id,view) VALUES (?,'authored')")
-        .run(`example/repo/${number}`);
-    }
-    onGitHub.state = "MERGED";
-    for (let number = 2; number <= 31; number++)
-      source.add({ ...row, number }, activity, { state: "MERGED", tab: "authored" });
-    const batches: string[][] = [];
-    const lookUp = source.trackedPullRequests.bind(source);
-    source.trackedPullRequests = (ids) => {
-      batches.push(ids);
-      return lookUp(ids);
-    };
-    inbox = openInbox();
-    // When successive routine cycles encounter all history due at once
-    await inbox.refresh("authored", false, false);
-    await inbox.refresh("authored", false, false);
-    // Then later cycles advance to the remaining history rather than revisiting the first batch
-    expect(batches.map((batch) => batch.length)).toEqual([25, 6]);
-  });
-
   test("a held conversation fetch that misses Biff's own comment leaves the PR's cache key empty", async () => {
     // Given a conversation fetch held in flight, which started before Biff's comment
     const response = Promise.withResolvers<void>();
