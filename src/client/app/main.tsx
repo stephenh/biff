@@ -2,9 +2,9 @@ import { Component, useState, type CSSProperties, type ErrorInfo, type ReactNode
 import { createRoot } from "react-dom/client";
 import { Link, Redirect, Route, Switch, useLocation, useSearch } from "wouter";
 import { WorkingCopies } from "../workingCopies/WorkingCopies";
-import { PullRequests } from "../inbox/PullRequests";
+import { PullRequests } from "../prs/inbox/PullRequests";
 import { WorkingCopyReview } from "../workingCopies/WorkingCopyReview";
-import { PullRequestReview } from "../pullRequests/PullRequestReview";
+import { PullRequestReview } from "../prs/PullRequestReview";
 import { CollapseDeletedContext, ReadingTypographyContext, useReadingSettings } from "./Settings";
 import { WorkingCopyCollaboration } from "../workingCopies/WorkingCopyCollaboration";
 import { useNavigationShortcuts } from "../navigation/useNavigationShortcuts";

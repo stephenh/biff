@@ -1,0 +1,306 @@
+.viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-anchor: none;
+  container-type: size;
+  overscroll-behavior-x: contain;
+  scrollbar-color: var(--border-strong) var(--code-surface);
+}
+.touch-controls {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  /* On the home screen app, the iPad draws its home indicator over the page's bottom edge. Keep
+     the buttons above it. */
+  padding: 6px 12px max(6px, env(safe-area-inset-bottom));
+  background: var(--canvas);
+  border-top: 1px solid var(--border);
+}
+.touch-controls button {
+  height: 44px;
+  /* The browser zooms when a reader double-taps. Turn that off, because readers tap an arrow
+     several times in a row to skip hunks. */
+  touch-action: manipulation;
+}
+/* Push the large buttons to the right edge, near a right-handed reader's thumb. This also keeps
+   them away from the smaller icons. The first large button takes the margin. That is `d`, or the
+   left arrow when the reader turned off "Collapse deleted lines". */
+.touch-controls > .file-tools + button {
+  margin-left: auto;
+}
+.touch-controls > :is(.touch-arrow, .touch-key) {
+  width: 52px;
+  padding: 0;
+  font-size: 26px;
+  line-height: 1;
+}
+.touch-controls > .touch-key {
+  font-size: 18px;
+}
+.touch-controls > .touch-action {
+  width: 96px;
+  padding: 0;
+  font-size: 15px;
+}
+.touch-controls > .touch-key[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.touch-controls > .file-tools:not(:popover-open) {
+  gap: 0;
+}
+.touch-controls > .file-tools:not(:popover-open) button,
+.touch-controls > .file-tools-toggle {
+  justify-content: center;
+  min-width: 40px;
+}
+.touch-controls .file-toolbar-icon {
+  width: 20px;
+  height: 20px;
+}
+.touch-controls .file-tool-slot {
+  --file-tool-icon: 20px;
+}
+.shortcut-menu-toggle {
+  anchor-name: --shortcut-menu;
+}
+.shortcut-menu:popover-open {
+  position: fixed;
+  position-anchor: --shortcut-menu;
+  inset: auto;
+  position-area: top span-left;
+  /* Fit two columns on an iPad mini and one in a narrow Split View. */
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 2px 8px;
+  width: min(720px, calc(100vw - 24px));
+  /* 100% is the space above the button. Stay 12px below the page header, which starts below the iPad's
+     status bar (see `.shell`). The other 6px are the margin above the button. */
+  max-height: calc(100% - env(safe-area-inset-top) - var(--shell-header-height) - 18px);
+  margin: 0 0 6px;
+  padding: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--popover-shadow);
+}
+.touch-controls > .shortcut-menu > button {
+  display: grid;
+  /* The first column fits the longest key, Shift+Space. */
+  grid-template-columns: 80px 1fr;
+  align-items: center;
+  gap: 12px;
+  height: auto;
+  min-height: 44px;
+  white-space: normal;
+  padding: 4px 8px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 14px;
+  text-align: left;
+}
+.touch-controls > .shortcut-menu kbd {
+  justify-self: end;
+}
+/* An iPad mini in portrait is 744px wide, which fits all eight icons with their counts. Narrower
+   screens, such as in Split View, show the menu. */
+@media (max-width: 739px) {
+  .touch-controls > .file-tools-toggle {
+    display: inline-flex;
+  }
+  .touch-controls > .file-tools:not(:popover-open) {
+    display: none;
+  }
+}
+.diff-panes {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.diff-panes.has-frozen-diff {
+  display: grid;
+}
+.diff-pane-divider {
+  background: var(--canvas);
+  border-inline: 1px solid var(--border);
+  cursor: col-resize;
+  touch-action: none;
+}
+.diff-pane-divider:hover,
+.diff-pane-divider:focus-visible {
+  background: var(--accent-surface);
+}
+.frozen-diff {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--code-surface);
+}
+.frozen-diff-heading {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--canvas);
+}
+.frozen-diff-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent);
+  font: 11px/1.5 var(--biff-code-font);
+}
+.frozen-diff-heading button {
+  padding: 2px 6px;
+  border-color: transparent;
+  background: transparent;
+}
+.frozen-diff-heading button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-surface);
+}
+.frozen-diff > .viewport {
+  min-width: 0;
+  overscroll-behavior: contain;
+}
+.frozen-diff-heading > .modal-header {
+  width: 100%;
+  padding: 0;
+  border: 0;
+}
+.frozen-diff-heading .modal-header h2 {
+  min-width: 0;
+  font-size: 11px;
+}
+.historical-reading {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.historical-summary {
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.historical-summary p {
+  margin: 0 0 8px;
+}
+.historical-navigation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.historical-group-title {
+  flex: 1;
+  font-size: 12px;
+  color: var(--muted);
+}
+.historical-versions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.file-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.file-stage > .viewport {
+  min-width: 0;
+  background: #0a0a0a;
+}
+.file-stage[data-imports-pending] > .viewport:not([data-file-snapshot]) {
+  opacity: 0;
+  pointer-events: none;
+}
+.import-preparing {
+  display: none;
+}
+.hunk-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hunk-progress circle,
+.file-progress circle,
+.file-review-toggle circle {
+  fill: none;
+  stroke-width: 2;
+}
+.progress-track {
+  stroke: var(--border-strong);
+}
+.progress-fill {
+  stroke: #9fc5ac;
+  stroke-linecap: round;
+}
+.file-stage[data-imports-pending] > .import-preparing {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 28px;
+  background: #0a0a0a;
+  color: #97a3b5;
+  font-size: 14px;
+  opacity: 0;
+  animation: preparing-diff 0.1s 0.15s forwards;
+  pointer-events: none;
+}
+@keyframes preparing-diff {
+  to {
+    opacity: 1;
+  }
+}
+[data-file-snapshot] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+/* Half a viewport of scroll room lets even the first and last changes center. */
+.surface {
+  padding-block: 50cqh;
+  --diffs-font-family: var(--biff-code-font, "IBM Plex Mono", monospace);
+  --diffs-font-size: var(--biff-code-size, 22px);
+  --diffs-line-height: var(--biff-code-line-height, 35px);
+  /* The width of the green bars that mark the current hunk and the focused line. */
+  --biff-focus-bar: 5px;
+}
+@media (pointer: coarse) {
+  /* On a touch screen, the comment badge leaves 3px for the bar (see `lineComments.css`). */
+  .surface {
+    --biff-focus-bar: 3px;
+  }
+}
+diffs-container {
+  display: block;
+}

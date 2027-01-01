@@ -2,7 +2,7 @@ import { reviewIdFor } from "../../support/reviewIds";
 import {
   markCommentsRead,
   commentReadsByAlias,
-} from "../../../src/server/discussions/commentReads";
+} from "../../../src/server/reviews/reviewCommentReads";
 import { findOrCreateLocalReview } from "../../../src/server/reviews/localReviews";
 import { closeReview, recordPullRequest } from "../../../src/server/reviews/reviews";
 import type { LocalSnapshot } from "../../../src/shared/workingCopies/workingCopies";

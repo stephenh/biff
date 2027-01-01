@@ -4,9 +4,9 @@ import {
   type AgentRun,
   type ReviewLine,
   type ReviewMessage,
-} from "../../shared/discussions/discussion";
+} from "../../shared/reviews/reviewThreads";
 import type { PullRequestRef } from "../../shared/reviews/reviews";
-import { usePendingReview } from "../discussions/usePendingReview";
+import { usePendingReview } from "../reviews/usePendingReview";
 
 export interface InsightControls {
   pr: PullRequestRef;
