@@ -144,8 +144,8 @@ export function updateMissingReviewsDeleted(
  * The reader's latest submitted review on a PR, such as `owner/name/12`.
  *
  * GitHub creates an empty COMMENTED review for each standalone inline comment. Those comments
- * shouldn't reset the reader's “since review” comparison. For a COMMENTED review without a
- * summary, only a comparison base saved by Biff confirms that the reader submitted a review.
+ * shouldn't reset the reader's “since review” comparison. Count an empty COMMENTED review
+ * only when Biff saved its comparison base at submission.
  */
 export function queryLatestSubmittedReview(
   db: Database,

@@ -8,9 +8,9 @@ import {
   findOrCreateReview,
 } from "../../../src/server/reviews/reviews";
 import { readDiscussion, updateDiscussion } from "../../../src/server/reviews/reviewThreads";
-import type { ReviewThread } from "../../../src/shared/reviews/reviewThreads";
 import { storeLocalSnapshot } from "../../../src/server/reviews/localReviews";
 import { queryReviewMetadata } from "../../../src/server/stores/reviewStore";
+import { newReviewThread } from "../../support/reviewThreads";
 
 describe("reviewPersistence", () => {
   let storage: Storage;
@@ -39,7 +39,10 @@ describe("reviewPersistence", () => {
   test("editing one thread does not rewrite an unchanged sibling", async () => {
     // Given two discussion threads and a database rejecting writes to the untouched sibling
     await updateDiscussion(storage, "example/repo/1", (discussion) => {
-      discussion.threads.push(thread("edited"), thread("untouched"));
+      discussion.threads.push(
+        newReviewThread({ id: "edited", body: "Original", humanChangeVersion: 1 }),
+        newReviewThread({ id: "untouched", body: "Original", humanChangeVersion: 1 }),
+      );
     });
     storage.db
       .exec(`CREATE TRIGGER protect_sibling BEFORE UPDATE ON review_threads WHEN OLD.id='untouched'
@@ -58,11 +61,13 @@ describe("reviewPersistence", () => {
     ).toEqual(["Revised", "Original"]);
   });
 
-  test("a failed new discussion edit creates neither identity nor threads", async () => {
+  test("a failed first edit leaves the review unsaved", async () => {
     // Given an unknown review scope
     // When an edit fails after changing its in-memory discussion
     await updateDiscussion(storage, "example/repo/1", (discussion) => {
-      discussion.threads.push(thread("unsaved"));
+      discussion.threads.push(
+        newReviewThread({ id: "unsaved", body: "Original", humanChangeVersion: 1 }),
+      );
       throw new Error("Remote edit failed");
     }).catch(() => {});
 
@@ -178,24 +183,3 @@ describe("reviewPersistence", () => {
     })();
   }
 });
-
-/** Give each saved thread independent synthetic message identity and anchor evidence. */
-function thread(id: string): ReviewThread {
-  return {
-    id,
-    kind: "biff",
-    resolved: false,
-    humanChangeVersion: 1,
-    anchor: {
-      path: "file.ts",
-      side: "RIGHT",
-      line: 1,
-      endLine: 1,
-      commitId: "head",
-      excerpt: "after();",
-    },
-    messages: [
-      { id: `${id}-message`, author: "user", body: "Original", sequence: 1, createdAt: "today" },
-    ],
-  };
-}
