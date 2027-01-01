@@ -61,7 +61,6 @@ The inbox's archive and snooze code still uses vague names. This rename is parke
 
 ## Not planned
 
-- **One conversation import for the inbox and the PR page.** `Inbox.importConversation`, `refreshConversation` and `PullRequestReads` all save rows through `importConversation`, but the steps around it differ. The inbox records GitHub's `updatedAt` so it can skip unchanged PRs. It also marks comments read before importing, creates a review only when there's activity, and attaches threads through its own `threadSync.refresh` for the head it saw. `refreshConversation` always creates a review, resets since-review state for the viewer, and attaches threads to its answer. Sending the inbox through it would create a review for every tracked PR and reset since-review state on each refresh, so the paths stay separate.
 - Joist, GraphQL, or a client cache such as Apollo.
 - Remote working-copy providers; see [CLIENT_WORKSPACES.md](CLIENT_WORKSPACES.md).
 - Multiple users, multiple processes, or offline browser writes.

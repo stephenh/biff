@@ -16,11 +16,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
 import { AgentSessions } from "../../../src/server/agentSessions/agentSessions";
 import { WorkingCopies } from "../../../src/server/workingCopies/workingCopies";
-import { Inbox } from "../../../src/server/inbox/inbox";
 import type { LocalSnapshot } from "../../../src/shared/workingCopies/workingCopies";
 import type { ReviewThread } from "../../../src/shared/discussions/discussion";
-import { FakeGitHub, idleThreadSync } from "../../fakes/FakeGitHub";
+import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { acceptSnapshot } from "../../../src/server/reviews/reviewSnapshots";
+import { openInbox } from "../../support/openInbox";
 
 describe("Storage", () => {
   let directory: string;
@@ -150,7 +150,7 @@ describe("Storage", () => {
   test("repository preference updates survive a restart", async () => {
     // Given an inbox on a fresh database
     const source = new FakeGitHub();
-    const inbox = new Inbox(storage, "me", source, idleThreadSync);
+    const inbox = openInbox(storage, "me", source);
     inbox.preferences("authored", { repository: "example/old" });
 
     // When the selected repository changes and the database reopens
@@ -158,14 +158,14 @@ describe("Storage", () => {
     await reopen();
 
     // Then the latest filter is available through the inbox API
-    expect(new Inbox(storage, "me", source, idleThreadSync).preferences("authored")).toEqual({
+    expect(openInbox(storage, "me", source).preferences("authored")).toEqual({
       repository: "example/new",
     });
   });
 
   test("unsaved repository preferences default to all repositories", () => {
     // Given an inbox without saved preferences
-    const inbox = new Inbox(storage, "me", new FakeGitHub(), idleThreadSync);
+    const inbox = openInbox(storage, "me", new FakeGitHub());
 
     // When the filter is read for the first time
     const preferences = inbox.preferences("requested");

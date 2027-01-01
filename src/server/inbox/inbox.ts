@@ -1,16 +1,6 @@
-import { findOrCreateReview } from "../reviews/reviews";
-import { queryReviewByAlias } from "../reviews/reviewStore";
-import { needsFollowUpDiff, parsePatchHunks } from "../progress/logicalHunks";
-import { beginHunkGeneration } from "../progress/hunkGenerations";
-import {
-  clearAbsentPrFollowUps,
-  reconcileFollowUpThreads,
-  prFollowUpCount,
-} from "../progress/followUps";
-import { saveLifecycle } from "./lifecycle";
+import { prFollowUpCount } from "../progress/followUps";
 import type { Database } from "bun:sqlite";
 import type { Storage } from "../database/storage";
-import type { ThreadSync } from "../discussions/threadSync";
 import type { GitHubClient } from "../github/githubClient";
 import type {
   InboxAction,
@@ -18,34 +8,28 @@ import type {
   InboxList,
   PersonalState,
   InboxTab,
-  PullRequestRead,
   TrackedPullRequest,
 } from "../../shared/inbox/inbox";
 import { isArchived } from "../../shared/inbox/inbox";
 import type { GitHubComment } from "../../shared/discussions/githubComments";
 import type { PullRequestSummary } from "../../shared/pullRequests/pullRequests";
-import { conversationActivity } from "../../shared/discussions/commentActivity";
-import { autoReadComments } from "../discussions/commentReads";
 import { unreadThreadCount } from "../pullRequests/conversation";
-import { importConversation, saveReviewReceipt } from "../pullRequests/conversationImport";
+import { saveReviewReceipt } from "../pullRequests/conversationImport";
+import { queryReviewByAlias } from "../reviews/reviewStore";
 import {
   updateConversationStale,
   queryPullRequestRow,
   queryPullRequestStatus,
-  updateConversationImport,
   storeOverview,
-  updateRefreshError,
-  updateStatus,
   storeSummary,
   queryViewerRequestedAt,
 } from "../pullRequests/pullRequestStore";
-import { notifyDiscussion } from "../discussions/discussionThreads";
+import type { PullRequestSync } from "../pullRequests/pullRequestSync";
 import { viewerReviewStatus } from "../../shared/inbox/pullRequestStatus";
 import {
   followLatestReview,
   newChangesStatus,
   reviewWaitingStatus,
-  needsNewChangesBaseline,
   acknowledgeNewChanges,
   type NewChangesVersion,
 } from "./newChanges";
@@ -86,7 +70,6 @@ export class Inbox {
   private db: Database;
   private pending = new Map<InboxTab, Promise<void>>();
   private includingArchives = new Set<InboxTab>();
-  private details = new Map<string, Promise<void>>();
   private retryAt = new Map<InboxTab, number>();
   private writes = new Map<string, Promise<ReturnType<Inbox["act"]>>>();
   private timer?: ReturnType<typeof setInterval>;
@@ -96,13 +79,9 @@ export class Inbox {
     private viewer: string,
     private github: Pick<
       GitHubClient,
-      | "searchPullRequests"
-      | "conversation"
-      | "trackedPullRequests"
-      | "verifiedPrDiff"
-      | "removeReviewRequest"
+      "searchPullRequests" | "trackedPullRequests" | "removeReviewRequest"
     >,
-    private threadSync: Pick<ThreadSync, "refresh">,
+    private sync: PullRequestSync,
     private now: () => number = Date.now,
   ) {
     this.db = storage.db;
@@ -209,7 +188,7 @@ export class Inbox {
     const [result] = await this.github.trackedPullRequests([prAlias(repo, number)]);
     if (!result) throw new Error("PR not found");
     this.db.transaction(() => this.saveRead(result))();
-    await this.refreshDetails(result);
+    await this.sync.syncDetails(result);
   }
 
   /**
@@ -292,7 +271,7 @@ export class Inbox {
    *
    * Approvers and the answered request follow from the stamped review row. GitHub's review decision
    * is not guessed; the caller refreshes the PR for it. The receipt omits inline comment IDs, so
-   * the next inbox refresh reads the whole conversation even if GitHub's `updatedAt` hasn't moved.
+   * the next sync reads the whole conversation even if GitHub's `updatedAt` hasn't moved.
    */
   recordReview(id: string, review: GitHubComment, seen?: NewChangesVersion): void {
     if (!queryPullRequestRow(this.db, id)) return;
@@ -319,13 +298,9 @@ export class Inbox {
     return acknowledgeNewChanges(this.storage, id, this.viewer, seen);
   }
 
-  /** Finish refresh work before the owner closes the shared database. */
+  /** Wait for the tab refreshes and saves that already started, before the owner closes the database. */
   async drain() {
-    await Promise.all([
-      ...this.pending.values(),
-      ...this.details.values(),
-      ...this.writes.values(),
-    ]);
+    await Promise.all([...this.pending.values(), ...this.writes.values()]);
   }
 
   /**
@@ -394,107 +369,9 @@ export class Inbox {
     })();
     this.retryAt.delete(tab);
     // Bound GitHub subprocesses even when a tab contains a hundred PRs: at most three PRs
-    // refresh at once. `refreshDetails` saves its own failure, so none of them throws.
-    await forEachLimited(reads, 3, (read) => this.refreshDetails(read));
+    // refresh at once. `syncDetails` saves its own failure, so none of them throws.
+    await forEachLimited(reads, 3, (read) => this.sync.syncDetails(read));
     this.archiveEligible(tab, ids);
-  }
-
-  /** Refresh one PR's details after its status is saved; tab refreshes and `track` share each run. */
-  private refreshDetails(read: PullRequestRead): Promise<void> {
-    const id = prId(read.pr);
-    const existing = this.details.get(id);
-    if (existing) return existing;
-    const task = this.fetchDetails(read)
-      .catch((cause) => {
-        updateRefreshError(this.db, id, errorMessage(cause), this.now());
-      })
-      .finally(() => this.details.delete(id));
-    this.details.set(id, task);
-    return task;
-  }
-
-  /**
-   * Bring a PR's conversation, thread attachments and follow-ups up to date with its saved status.
-   *
-   * Each step writes only its own rows:
-   * 1. The conversation, only when GitHub's `updatedAt` moved since the last complete import.
-   *    Comments by review bots are marked read before the import, so unread counts never include
-   * them.
-   * 2. Thread attachments for the status's head and base.
-   * 3. Follow-up flags on hunks the latest diff no longer has.
-   * 4. A first comparison for an imported review, so later pushes can show as new changes.
-   */
-  private async fetchDetails(read: PullRequestRead) {
-    const id = prId(read.pr);
-    const repo = read.pr.repository.nameWithOwner;
-    const number = read.pr.number;
-    const stored = queryPullRequestRow(this.db, id)!;
-
-    // GitHub's timestamp is only an invalidation hint, never an unread marker.
-    if (stored.conversation_pr_updated_at !== read.pr.updatedAt || stored.refresh_error)
-      await this.importConversation(read);
-
-    // Thread attachments follow the head and base this refresh saw.
-    await this.threadSync.refresh(
-      repo,
-      number,
-      undefined,
-      read.overview && { head: read.status.head, base: read.overview.base.sha },
-    );
-
-    // A PR nobody has opened in Biff has no review, and so no follow-ups to refresh.
-    const review = queryReviewByAlias(this.db, id);
-    if (review && needsFollowUpDiff(this.storage, review.id, read.status.head)) {
-      // The reconciliation token rejects this write if a merge moves the PR to another review meanwhile.
-      const token = beginHunkGeneration(this.storage, review.id, "pr");
-      const diff = await this.github.verifiedPrDiff(repo, number, read.status.head);
-      // Follow-ups only need presence, so this skips import-only classification. It must not
-      // record an unclassified comparison, or the next classified one would miss new changes.
-      const hunks = await parsePatchHunks(diff.patch, read.status.head);
-      await clearAbsentPrFollowUps(this.storage, review.id, hunks, token);
-    }
-
-    // First-time imported reviews need a quiet comparison baseline, even without inline threads.
-    if (needsNewChangesBaseline(this.db, id) && queryPullRequestRow(this.db, id)?.state === "OPEN")
-      await this.threadSync.refresh(repo, number);
-  }
-
-  /**
-   * Import the PR's whole conversation, and remember GitHub's `updatedAt` only if it imported every row.
-   *
-   * `read.pr.updatedAt` was read before the comment pages, so a comment posted meanwhile moves
-   * `updatedAt` past it, and the next refresh imports again.
-   */
-  private async importConversation(read: PullRequestRead) {
-    const id = prId(read.pr);
-    // Compared with `biff_changed_at_ms`, which Biff's writes stamp with `Date.now()`, so this
-    // uses the same clock rather than the inbox's `now`, which tests replace.
-    const startedAt = Date.now();
-    const conversation = await this.github.conversation(
-      read.pr.repository.nameWithOwner,
-      read.pr.number,
-    );
-    // The import saves threads under the PR's review, inside a transaction that can't wait for
-    // `findOrCreateReview`. So create the review first when the conversation has any activity.
-    const events = conversationActivity(conversation);
-    if (events.length) await findOrCreateReview(this.storage, id);
-    await autoReadComments(this.storage, id, events);
-    this.db.transaction(() => {
-      const complete = importConversation(this.db, id, conversation, startedAt);
-      updateConversationImport(this.db, id, complete ? read.pr.updatedAt : null, this.viewer);
-      followLatestReview(this.db, id, this.viewer);
-    })();
-    // Importing the conversation may have published local messages that open discussions show.
-    notifyDiscussion(this.storage);
-    // Look the review up after the GitHub request above, in case a merge moved the PR to another review.
-    const review = queryReviewByAlias(this.db, id);
-    if (review)
-      await reconcileFollowUpThreads(
-        this.storage,
-        review.id,
-        conversation.inline.map((comment) => comment.id),
-        startedAt,
-      );
   }
 
   /**
@@ -578,7 +455,7 @@ export class Inbox {
         const tracked = queryTrackedPr(this.db, id);
         const item = this.item(id);
         // Decide only from a conversation imported for the PR's current GitHub update.
-        // `importConversation` sets `conversation_pr_updated_at` to that `updatedAt` only when it
+        // `PullRequestSync` sets `conversation_pr_updated_at` to that `updatedAt` only when it
         // imported every row, and to null when it skipped a row Biff changed meanwhile.
         if (
           !tracked ||
@@ -626,14 +503,10 @@ export class Inbox {
     storeSummary(this.db, read.pr);
     if (read.overview)
       storeOverview(this.db, read.pr.repository.nameWithOwner, read.overview, this.now());
-    // It reads the request the last poll saved, so it runs before `updateStatus` replaces it.
-    saveLifecycle(this.storage, this.viewer, id, read, this.now());
+    this.sync.saveStatus(id, read.status, read);
     upsertTrackedPr(this.db, id, read.tab, this.now());
-    updateStatus(this.db, id, read.status, this.viewer, this.now());
     if (queryViewerRequestedAt(this.db, id, this.viewer) !== undefined && read.state === "OPEN")
       updateUnarchived(this.db, id);
-    insertUserStateIfMissing(this.db, id);
-    followLatestReview(this.db, id, this.viewer);
   }
 
   /**

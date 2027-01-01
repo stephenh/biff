@@ -17,15 +17,11 @@ import type {
 import { createApi } from "../../../src/server/daemon/api";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
-import {
-  FakeGitHub,
-  type FakeActivity,
-  type FakePullRequest,
-  idleThreadSync,
-} from "../../fakes/FakeGitHub";
+import { FakeGitHub, type FakeActivity, type FakePullRequest } from "../../fakes/FakeGitHub";
 import { followUpHunk } from "../../../src/server/progress/followUps";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { parsePatch } from "../../../src/client/viewer/patches";
+import { openInbox } from "../../support/openInbox";
 
 describe("newChanges", () => {
   let storage: Storage;
@@ -46,7 +42,7 @@ describe("newChanges", () => {
     reviewRequested = false;
     current = comparison(firstHead, "after");
     github = comparisonSource();
-    inbox = new Inbox(storage, "me", github, { refresh: reconcile });
+    inbox = openInbox(storage, "me", github, Date.now, { refresh: reconcile });
     // The reader opened the PR, so the inbox tracks it whether or not GitHub requests their review.
     await inbox.track("example/repo", 1);
     await inbox.refresh("requested");
@@ -720,13 +716,13 @@ describe("newChanges", () => {
     await publish();
     // And a push that changes reviewable code
     current = comparison(nextHead, "changed");
-    // And an inbox refresh that skips classification, as thread sync does while the review job owns it
+    // And an inbox refresh whose thread sync does nothing, as while the review job classifies the hunks
     const source = new FakeGitHub();
     source.add(summary(current, reviews), activityOf(), {
       discoverable: false,
       patch: current.patch,
     });
-    const refresher = new Inbox(storage, "me", source, idleThreadSync);
+    const refresher = openInbox(storage, "me", source);
     await refresher.refresh("requested");
     await refresher.drain();
 

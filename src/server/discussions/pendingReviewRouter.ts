@@ -156,7 +156,7 @@ export const pendingReviewRouter = {
       );
       services.inbox.recordReview(alias, review, seenChanges);
       // GitHub's review decision may have changed; read it rather than guess.
-      void services.prReads.refresh(repo, number);
+      void services.prSync.refresh(repo, number);
       if (captured)
         await storage.serialize("review", async () =>
           storage.db.transaction(() => {

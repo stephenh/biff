@@ -150,7 +150,7 @@ describe("managedWorkingCopies", () => {
     // Given GitHub returned the old head but the conversation is still loading
     const remote = github.open("example/project/12", { head: await commit("First revision") });
     const held = github.hold("conversation");
-    const refresh = services.prReads.refresh(pr.repo, pr.number);
+    const refresh = services.prSync.refresh(pr.repo, pr.number);
     await new Promise<void>((resolve) => setImmediate(resolve));
     // And a question checks out the new head
     remote.activity.head = await commit("New revision");
@@ -193,7 +193,7 @@ describe("managedWorkingCopies", () => {
     const status = github.hold("status");
     const conversation = github.hold("conversation");
     // When GitHub returns the overview during a refresh
-    const refresh = services.prReads.refresh(pr.repo, pr.number);
+    const refresh = services.prSync.refresh(pr.repo, pr.number);
     try {
       await new Promise<void>((resolve) => setImmediate(resolve));
       await waitForCleanup(cwd);
@@ -216,7 +216,7 @@ describe("managedWorkingCopies", () => {
     const head = await commit("New revision");
     const cwd = await read(head);
     // When the overview returns the new head after the status arrives
-    const refresh = services.prReads.refresh(pr.repo, pr.number);
+    const refresh = services.prSync.refresh(pr.repo, pr.number);
     await new Promise<void>((resolve) => setImmediate(resolve));
     remote.activity.head = head;
     held.release();
@@ -234,7 +234,7 @@ describe("managedWorkingCopies", () => {
     // And GitHub can only return the head through the status
     github.fail("pullRequest", "Overview unavailable");
     // When the reader refreshes the PR
-    await services.prReads.refresh(pr.repo, pr.number);
+    await services.prSync.refresh(pr.repo, pr.number);
     await waitForCleanup(cwd);
     // Then the old checkout is gone
     expect(existsSync(cwd)).toBe(false);
@@ -245,7 +245,7 @@ describe("managedWorkingCopies", () => {
     const remote = github.open("example/project/12", { head: await commit("First revision") });
     const held = github.hold("pullRequest");
     github.fail("pullRequest", "Overview unavailable");
-    const refresh = services.prReads.refresh(pr.repo, pr.number);
+    const refresh = services.prSync.refresh(pr.repo, pr.number);
     await new Promise<void>((resolve) => setImmediate(resolve));
     // And a question checks out a new head
     remote.activity.head = await commit("New revision");
@@ -387,7 +387,7 @@ describe("managedWorkingCopies", () => {
     // When the PR refresh sees a push before Git starts the checkout
     github.open("example/project/12", { head: await commit("New revision") });
     try {
-      await services.prReads.refresh(pr.repo, pr.number);
+      await services.prSync.refresh(pr.repo, pr.number);
     } finally {
       busy.resolve();
       await pending;
@@ -406,7 +406,7 @@ describe("managedWorkingCopies", () => {
     const other = await copies.withWorktree({ ...pr, number: 13 }, head, head, async (cwd) => cwd);
     // When the reader refreshes PR 12 after a push
     github.open("example/project/12", { head: await commit("Update PR 12") });
-    await services.prReads.refresh(pr.repo, pr.number);
+    await services.prSync.refresh(pr.repo, pr.number);
     await waitForCleanup(other);
     // Then PR 13 still has its checkout
     expect(existsSync(other)).toBe(true);
@@ -467,7 +467,7 @@ describe("managedWorkingCopies", () => {
       await read(await commit("New revision"));
       // When the author restores the original head before the agent finishes
       github.open("example/project/12", { head });
-      await services.prReads.refresh(pr.repo, pr.number);
+      await services.prSync.refresh(pr.repo, pr.number);
       return path;
     });
     await waitForCleanup(cwd);

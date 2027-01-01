@@ -73,7 +73,7 @@ describe("commentActivity", () => {
     try {
       // When the background refresh admitted by the cold read imports the bot messages
       await caller.pr.conversation({ pr: { repo: "example/repo", number: 1 } });
-      await services.prReads.drain();
+      await services.prSync.drain();
       const reads = commentReadsByAlias(storage, "example/repo/1");
 
       // Then consumers receive ordinary persisted read receipts

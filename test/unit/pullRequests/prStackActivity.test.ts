@@ -206,7 +206,7 @@ describe("prStackActivity", () => {
       created_at: "2026-01-01T00:00:00Z",
       in_reply_to_id: published.threads[0].messages[0].published!.id,
     });
-    await services.prReads.refresh(pr.repo, pr.number);
+    await services.prSync.refresh(pr.repo, pr.number);
     // And an agent's private reply
     await replyToThread(storage, scope, thread, "Fixed.", undefined, "agent");
     // When the stack loads
@@ -225,7 +225,7 @@ describe("prStackActivity", () => {
         { id: 9001, body: "One", user: { login: "teammate" }, html_url: "" },
         { id: 9002, body: "Two", user: { login: "teammate" }, html_url: "" },
       );
-    await services.prReads.refresh(pr.repo, pr.number);
+    await services.prSync.refresh(pr.repo, pr.number);
     // When the stack loads
     const result = await activity();
     // Then both count, as they do on the PR page
@@ -236,7 +236,7 @@ describe("prStackActivity", () => {
   async function activity(): Promise<StackedPullRequest[]> {
     // The repository name's case differs from the saved alias, as it can in a URL.
     services.prReads.stack("Example/Project", 10, true);
-    await services.prReads.drain();
+    await services.prSync.drain();
     return services.prReads.stack("Example/Project", 10).data!.pulls;
   }
 

@@ -409,6 +409,24 @@ export function queryThreadWithKey(
   );
 }
 
+/**
+ * GitHub's `updated_at` for a published message, as an ISO time. It's null when Biff saved the message
+ * without one, and undefined when the PR has no such message.
+ */
+export function queryGitHubMessageUpdatedAt(
+  db: Database,
+  pr: string,
+  kind: "issue_comment" | "inline_comment",
+  githubId: number,
+): string | null | undefined {
+  return db
+    .query<{ updated_at: string | null }, [string, string, number]>(
+      `SELECT json_extract(github_context,'$.updated_at') AS updated_at FROM review_messages
+      WHERE github_pr=? AND github_kind=? AND github_id=?`,
+    )
+    .get(pr, kind, githubId)?.updated_at;
+}
+
 /** When Biff last changed a published message and its thread, or undefined when the PR has no such message. */
 export function queryGitHubMessageStamps(
   db: Database,
@@ -478,17 +496,20 @@ export function updateGitHubContext(
   ).run(context, pr, kind, githubId);
 }
 
-/** Save GitHub's review thread and its resolution on the saved thread. */
+/** Save GitHub's review thread and its resolution on the saved thread; returns whether either changed. */
 export function updateGitHubThread(
   db: Database,
   threadId: string,
   reviewThread: { resolved: boolean },
-): void {
-  db.query("UPDATE review_threads SET github_thread=?,resolved=? WHERE id=?").run(
-    JSON.stringify(reviewThread),
-    Number(reviewThread.resolved),
-    threadId,
-  );
+): boolean {
+  const json = JSON.stringify(reviewThread);
+  const resolved = Number(reviewThread.resolved);
+  const result = db
+    .query(
+      "UPDATE review_threads SET github_thread=?,resolved=? WHERE id=? AND (github_thread IS NOT ? OR resolved<>?)",
+    )
+    .run(json, resolved, threadId, json, resolved);
+  return result.changes > 0;
 }
 
 /** Whether the PR already has the published inline comment with this GitHub ID. */

@@ -10,6 +10,7 @@ import { answerQuestion } from "../insights/insights";
 import { ManagedWorkingCopies } from "../workingCopies/managedWorkingCopies";
 import { FileSources } from "../pullRequests/fileSources";
 import { PullRequestReads } from "../pullRequests/pullRequestReads";
+import { PullRequestSync } from "../pullRequests/pullRequestSync";
 import { RepositoryUsers } from "../pullRequests/repositoryUsers";
 import { settleReviewReconciliations } from "../reviews/reconciliationJobs";
 import type { Storage } from "../database/storage";
@@ -31,6 +32,7 @@ export interface Services {
   agentSessions: AgentSessions;
   agentRuns: AgentRuns;
   managedWorkingCopies: ManagedWorkingCopies;
+  prSync: PullRequestSync;
   prReads: PullRequestReads;
   symbols: SymbolIndexes;
   inbox: Inbox;
@@ -66,6 +68,7 @@ export function createServices(
   const fileSources = new FileSources(github);
   const workingCopies = new WorkingCopies(storage, undefined, options.workingCopyProvider);
   const threadSync = new ThreadSync(storage, viewer, github, fileSources);
+  const prSync = new PullRequestSync(storage, viewer, github, threadSync);
   const questionServices = { storage, github, threadSync, managedWorkingCopies };
   return {
     ...questionServices,
@@ -79,9 +82,10 @@ export function createServices(
       { storage, threadSync, fileSources, workingCopies },
       options.executeTurn ?? ((turn) => answerQuestion(turn, questionServices)),
     ),
-    prReads: new PullRequestReads(storage, viewer, github, threadSync),
+    prSync,
+    prReads: new PullRequestReads(storage, viewer, prSync),
     symbols: new SymbolIndexes(storage),
-    inbox: new Inbox(storage, viewer, github, threadSync),
+    inbox: new Inbox(storage, viewer, github, prSync),
     stopping: new AbortController(),
   };
 }
@@ -112,7 +116,7 @@ export async function stopServices(
     services.inbox.stop(),
     services.agentRuns.stop(),
     services.managedWorkingCopies.stop(),
-    services.prReads.drain(),
+    services.prSync.drain(),
     settleReviewReconciliations(services.storage),
   ]);
   const timeout = Promise.withResolvers<void>();

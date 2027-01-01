@@ -238,7 +238,7 @@ export function queryViewerRequestedAt(
   return answered ? undefined : row.requested_at_ms;
 }
 
-/** Forget which GitHub update the saved conversation matches, so the next inbox refresh reads it all. */
+/** Forget which GitHub update the saved conversation matches, so the next sync reads it all. */
 export function updateConversationStale(db: Database, pr: string): void {
   db.query("UPDATE prs SET conversation_pr_updated_at=NULL WHERE id=?").run(pr);
 }
@@ -248,21 +248,23 @@ export function updateConversationViewer(db: Database, pr: string, viewer: strin
   db.query("UPDATE prs SET conversation_viewer=? WHERE id=?").run(viewer, pr);
 }
 
-/** Record when the conversation was last imported. */
+/** Record when Biff last read the conversation, or only its threads' resolutions. */
 export function updateConversationRefreshedAt(db: Database, pr: string, at: number): void {
   db.query("UPDATE prs SET conversation_refreshed_at_ms=? WHERE id=?").run(at, pr);
 }
 
-/** Record an inbox import: the GitHub update it matches (null after a partial import) and the reader. */
+/** Record a conversation import: the GitHub update it matches (null after a partial import) and the reader. */
 export function updateConversationImport(
   db: Database,
   pr: string,
   prUpdatedAt: string | null,
   viewer: string,
 ): void {
-  db.query(
-    "UPDATE prs SET conversation_pr_updated_at=?,conversation_viewer=?,refresh_error=NULL WHERE id=?",
-  ).run(prUpdatedAt, viewer, pr);
+  db.query("UPDATE prs SET conversation_pr_updated_at=?,conversation_viewer=? WHERE id=?").run(
+    prUpdatedAt,
+    viewer,
+    pr,
+  );
 }
 
 /** Record a failed background refresh. */
