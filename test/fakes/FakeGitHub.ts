@@ -3,9 +3,12 @@ import {
   findByMarker,
   findReviewByComments,
   markedInlineBody,
-  overviewAndStatus,
   publicationMarker,
   stripPublicationMarker,
+  withMarker,
+} from "../../src/server/github/publicationMarkers";
+import {
+  overviewAndStatus,
   type CommentKind,
   type Comparison,
   type DiffContents,
@@ -886,11 +889,4 @@ function threadResolution(thread: GitHubThread): ThreadResolution {
     canResolve: thread.viewerCanResolve,
     canReopen: thread.viewerCanUnresolve,
   };
-}
-
-/** `body` with the hidden marker for `submissionId` appended, or `body` alone without one. */
-function withMarker(body: string, submissionId: string | undefined): string {
-  return submissionId === undefined
-    ? body
-    : `${body}\n\n${publicationMarker(submissionId, submissionId)}`;
 }

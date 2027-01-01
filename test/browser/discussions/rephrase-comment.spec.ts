@@ -1,5 +1,5 @@
 import type { Locator } from "@playwright/test";
-import { withoutPublicationMarker } from "../../../src/server/github/githubClient";
+import { withoutPublicationMarker } from "../../../src/server/github/publicationMarkers";
 import { expect, test, type Biff } from "../support/server";
 
 const alias = "example/project/42";

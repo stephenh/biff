@@ -6,11 +6,9 @@ import {
   matchesSubmittedText,
   publicationMarkerIds,
   stripPublicationMarker,
-  threadResolution,
   withoutPublicationMarker,
-  type GitHubClient,
-  type GitHubThread,
-} from "../github/githubClient";
+} from "../github/publicationMarkers";
+import { threadResolution, type GitHubClient, type GitHubThread } from "../github/githubClient";
 import type { Storage } from "../database/storage";
 import type { ThreadSync } from "../discussions/threadSync";
 import { notifyDiscussion } from "../discussions/discussionThreads";

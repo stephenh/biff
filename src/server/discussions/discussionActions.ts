@@ -16,7 +16,7 @@ import { readSnapshot } from "../reviews/reviewSnapshots";
 import { StaleWorkingTree } from "../workingCopies/gitWorkingCopyProvider";
 import { createHash } from "node:crypto";
 import type { FileDiffLoadedFiles } from "@pierre/diffs";
-import { findByMarker, publicationMarker } from "../github/githubClient";
+import { findByMarker, publicationMarker } from "../github/publicationMarkers";
 import type { Services } from "../daemon/services";
 import { anchorComment, commentHunks } from "../../shared/discussions/commentHunks";
 import { parsePrAlias } from "../../shared/reviews/reviewAliases";

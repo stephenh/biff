@@ -14,7 +14,7 @@ import { needsFollowUpDiff } from "../../../src/server/progress/logicalHunks";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";
-import { markedInlineBody } from "../../../src/server/github/githubClient";
+import { markedInlineBody } from "../../../src/server/github/publicationMarkers";
 import { commitAt, FakeGitHub, type FakePullRequest } from "../../fakes/FakeGitHub";
 import type { GitHubComment } from "../../../src/shared/discussions/githubComments";
 import type { PendingReview } from "../../../src/shared/discussions/pendingReview";

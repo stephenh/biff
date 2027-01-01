@@ -1,12 +1,12 @@
 import type { GitHubComment } from "../../shared/discussions/githubComments";
 import type { ReviewSubmission } from "../../shared/discussions/pendingReview";
 import type { Storage } from "../database/storage";
-import {
-  bodyDigest,
-  type CommentKind,
-  type GitHubClient,
-  type InlinePendingComment,
-  type ThreadResolution,
+import { bodyDigest } from "../github/publicationMarkers";
+import type {
+  CommentKind,
+  GitHubClient,
+  InlinePendingComment,
+  ThreadResolution,
 } from "../github/githubClient";
 import { writeOutcomeUnknown } from "../github/ghCommand";
 import { saveCommentReceipt } from "../pullRequests/conversationImport";
