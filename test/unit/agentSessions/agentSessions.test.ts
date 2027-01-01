@@ -12,7 +12,9 @@ import {
   editOrDeleteInDiscussion,
   replyToThread,
 } from "../../../src/server/reviews/reviewThreadActions";
-import { commitReview } from "../../../src/server/reviews/reviews";
+import { recordPullRequest, requireReviewSnapshot } from "../../../src/server/reviews/reviews";
+import { queryReviewMetadata } from "../../../src/server/stores/reviewStore";
+import { findOrCreateLocalReview } from "../../../src/server/reviews/localReviews";
 import { readSnapshot } from "../../../src/server/agentSessions/reviewSnapshots";
 import { reviewAlias } from "../../../src/shared/reviews/reviewAliases";
 import type { LocalSnapshot } from "../../../src/shared/workingCopies/workingCopies";
@@ -101,7 +103,7 @@ describe("agentSessions", () => {
   test("agents share canonical messages but acknowledge feedback independently", async () => {
     // Given two agents attached to the same bookmark review
     const captured = snapshot("workingCopy");
-    captured.identity = await bookmarkReview();
+    captured.identity = await findOrCreateLocalReview(storage, captured);
     const first = await sessions.start(captured, "first");
     const second = await sessions.start(captured, "second");
     // And a comment from the reader in that review
@@ -194,6 +196,39 @@ describe("agentSessions", () => {
     });
   });
 
+  test("a PR session keeps its discussion when another checkout links during refresh", async () => {
+    // Given an agent reviewing the PR with unpushed edits in a second checkout
+    const head = snapshot("desktop");
+    const alias = "example/project/1";
+    const commit = head.selected.commit_id;
+    const pr = await recordPullRequest(storage, alias, [commit], false, commit);
+    const edits = snapshot("laptop");
+    edits.bookmark = "feature";
+    edits.selected.commit_id = "b".repeat(40);
+    edits.identity = await findOrCreateLocalReview(storage, edits);
+    const session = await sessions.start(edits, "conversation", alias);
+    const originalAlias = sessions.openAlias(session.id);
+    await comment(session, "Feedback");
+    // When Biff links the desktop review while the laptop captures its edits
+    const refreshed = await sessions.refresh(session.id, async () => {
+      await findOrCreateLocalReview(storage, head);
+      edits.selected.commit_id = "c".repeat(40);
+      return edits;
+    });
+    // Then the laptop keeps the PR's feedback and records the new commit on the linked review
+    expect(refreshed.reviewId).not.toBe(pr.id);
+    expect(refreshed).toMatchObject({
+      pr: alias,
+      threads: [{ messages: [{ body: "Feedback" }] }],
+    });
+    expect(queryReviewMetadata(storage.db, refreshed.reviewId).commits).toEqual([
+      commit,
+      session.snapshot.selected.commit_id,
+      edits.selected.commit_id,
+    ]);
+    await requireReviewSnapshot(storage, originalAlias, edits.selected.commit_id);
+  });
+
   test("a refresh onto another review starts its acknowledgement again", async () => {
     // Given an agent that acknowledged feedback in its first review
     const session = await sessions.start(snapshot("workingCopy"), "conversation");
@@ -202,7 +237,7 @@ describe("agentSessions", () => {
 
     // When a refresh captures a snapshot of a different review
     const captured = snapshot("workingCopy");
-    captured.identity = await bookmarkReview();
+    captured.identity = await findOrCreateLocalReview(storage, captured);
     const refreshed = await sessions.refresh(session.id, async () => captured);
 
     // Then the agent has acknowledged none of the new review's feedback
@@ -245,11 +280,6 @@ describe("agentSessions", () => {
     storage.db
       .query("UPDATE review_snapshots SET captured_at=? WHERE id=?")
       .run(new Date(Date.now() - 2 * 86400_000).toISOString(), id);
-  }
-
-  /** A review named the way `findOrCreateLocalReview` names a bookmark's review, `jj/workingCopy/<review>`. */
-  async function bookmarkReview() {
-    return { id: await commitReview(storage, "workingCopy", "b".repeat(40)), closed: false };
   }
 
   /** Save the reader's comment in the session's review, as the browser would. */

@@ -3,9 +3,10 @@ import { startSession } from "../../../src/server/agentSessions/agentSessionsRou
 import { createServices, stopServices, type Services } from "../../../src/server/daemon/services";
 import { Storage } from "../../../src/server/database/storage";
 import { createThread } from "../../../src/server/reviews/reviewThreadActions";
-import { readDiscussion } from "../../../src/server/reviews/reviewThreads";
-import { commitReview, recordPullRequest } from "../../../src/server/reviews/reviews";
-import { updateReviewPr } from "../../../src/server/stores/reviewStore";
+import { readDiscussion, subscribeDiscussion } from "../../../src/server/reviews/reviewThreads";
+import { recordPullRequest, requireReviewSnapshot } from "../../../src/server/reviews/reviews";
+import { findOrCreateLocalReview } from "../../../src/server/reviews/localReviews";
+import { queryReviewMetadata, updateReviewPr } from "../../../src/server/stores/reviewStore";
 import { upsertWorkingCopy } from "../../../src/server/stores/workingCopyStore";
 import { reviewAlias } from "../../../src/shared/reviews/reviewAliases";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
@@ -63,6 +64,32 @@ describe("agentSessionsRouter", () => {
     ]);
   });
 
+  test("a new checkout attaches to the PR even if another checkout links during capture", async () => {
+    // Given a second checkout with an unpushed commit and no session yet
+    addWorkingCopy("second");
+    const commit = addWorkingCopy("second");
+    // And Biff links the first checkout after recording the PR but before the second finishes loading
+    const first = await services.workingCopies.bookmarkSnapshot("first", "feature");
+    const capture = provider.bookmarkSnapshot.bind(provider);
+    provider.bookmarkSnapshot = async (...args) => {
+      await findOrCreateLocalReview(services.storage, first);
+      return capture(...args);
+    };
+    // When the agent attaches from the second checkout
+    const session = await startSession(services, "second", { pr }, conversation);
+    // Then the linked review accepts comments on the second checkout's commit
+    expect((await discussion()).identity?.id).toBe(session.reviewId);
+    expect(queryReviewMetadata(services.storage.db, session.reviewId).commits).toEqual([
+      head,
+      commit,
+    ]);
+    await requireReviewSnapshot(
+      services.storage,
+      services.agentSessions.openAlias(session.id),
+      commit,
+    );
+  });
+
   test("an agent attaches before it pushes its latest commit", async () => {
     // Given a PR whose head is older than the bookmark
     github.pr(alias).activity.head = "c".repeat(40);
@@ -93,6 +120,18 @@ describe("agentSessionsRouter", () => {
     const resumed = await startSession(services, "first", { pr }, conversation);
     // Then it keeps its session
     expect(resumed.id).toEqual(session.id);
+  });
+
+  test("resuming an attached session does not notify discussion listeners", async () => {
+    // Given a listener watching an attached conversation
+    await startSession(services, "first", { pr }, conversation);
+    let changes = 0;
+    const unsubscribe = subscribeDiscussion(services.storage, () => changes++);
+    // When the agent resumes the same session
+    await startSession(services, "first", { pr }, conversation);
+    unsubscribe();
+    // Then the listener receives no change
+    expect(changes).toBe(0);
   });
 
   test("a finished session stops receiving the PR's comments", async () => {
@@ -130,20 +169,20 @@ describe("agentSessionsRouter", () => {
     await expect(started).rejects.toThrow("Biff ended this PR's review when the PR closed.");
   });
 
-  test("a local review of new work leaves the PR that its old work became", async () => {
+  test("a local review leaves its old PR when the agent starts unrelated work", async () => {
     // Given a session on unbookmarked work that became a PR
     const local = await startSession(services, "first", {}, conversation);
     await recordPullRequest(services.storage, alias, [head], false, head);
     updateReviewPr(services.storage.db, local.reviewId, alias);
     // When the agent starts unrelated work and refreshes
-    const next = await commitReview(services.storage, "first", "d".repeat(40));
+    const next = await findOrCreateLocalReview(services.storage, local.snapshot, true);
     const refreshed = await services.agentSessions.refresh(local.id, async (previous) => ({
       ...previous,
       bookmark: "",
-      identity: { id: next, closed: false },
+      identity: next,
     }));
     // Then the session follows the new work's review
-    expect(refreshed.reviewId).toEqual(next);
+    expect(refreshed.reviewId).toEqual(next.id);
   });
 
   test("the browser can still name a session's review after Biff links the PR elsewhere", async () => {

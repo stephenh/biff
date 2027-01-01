@@ -5,16 +5,21 @@ import type { ReviewId } from "../../shared/reviews/reviews";
 import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import {
   queryReviewById,
-  queryReviewMetadata,
+  updateReviewClosed,
   updateReviewBookmark,
   updateReviewBookmarkCleared,
   type StoredReview,
 } from "../stores/reviewStore";
-import { queryLocalReviewId, upsertLocalReview } from "../stores/localReviewStore";
-import { upsertReviewCommits } from "../stores/reviewCommitStore";
-import { insertReviewChanges } from "../stores/reviewChangeStore";
+import { queryLocalReview, upsertLocalReview } from "../stores/localReviewStore";
+import { queryHasSnapshotCommit, upsertReviewCommits } from "../stores/reviewCommitStore";
+import { insertReviewChanges, queryReviewChanges } from "../stores/reviewChangeStore";
 import { insertReviewIfMissing, newReviewId } from "./reviews";
 import { linkReviews } from "./reviewMerge";
+import {
+  beginReplacementGeneration,
+  canContinueLocalRead,
+  type HunkGeneration,
+} from "./hunkGenerations";
 
 /**
  * Find or create the bookmark's review and record the snapshot's commits and changes.
@@ -41,35 +46,60 @@ export function findOrCreateLocalReview(
   );
 }
 
+/** Close the PR's review and select its replacement. Omit the hunk token for stale reads. */
+export function restartLocalReview(
+  storage: Storage,
+  snapshot: LocalSnapshot,
+  token: HunkGeneration,
+): Promise<{ identity: StoredReview; token?: HunkGeneration }> {
+  const db = storage.db;
+  return storage.serialize("review", async () =>
+    db.transaction(() => {
+      updateReviewClosed(db, token.review);
+      // The first response opens a replacement even if a newer request is still pending.
+      // Only the newest pending read can reuse that replacement and update its first comparison.
+      const current = queryLocalReview(db, bookmarkKey(snapshot))!;
+      if (current.id !== token.review && !canContinueLocalRead(storage, current.id, token))
+        return { identity: queryReviewById(db, current.id)! };
+      const id = storeLocalSnapshot(db, snapshot, false, newReviewId(), current);
+      linkReviews(storage);
+      return {
+        identity: queryReviewById(db, id)!,
+        token: beginReplacementGeneration(storage, id, token),
+      };
+    })(),
+  );
+}
+
 /** Select and save a bookmark's review in the caller's transaction, before linking it to a PR. */
 export function storeLocalSnapshot(
   db: Database,
   snapshot: LocalSnapshot,
   fresh: boolean,
   newId: ReviewId,
+  review = queryLocalReview(db, bookmarkKey(snapshot)),
 ): ReviewId {
   const workingCopy = snapshot.workingCopy.id;
   const bookmark = snapshot.bookmark || "";
-  const workingCopyBookmark = JSON.stringify([workingCopy, bookmark]);
-  const previous = queryLocalReviewId(db, workingCopyBookmark);
-  const review = previous ? queryReviewMetadata(db, previous) : undefined;
   const commits = snapshot.revisions.map((revision) => revision.commit_id);
   const changes = snapshot.revisions.map((revision) => revision.change_id);
 
   // A Git branch has no JJ change identity. Its review lasts until explicitly reset or closed.
+  const previousChanges =
+    review && !fresh && !review.closed && snapshot.workingCopy.vcs !== "git" && changes.length
+      ? queryReviewChanges(db, review.id)
+      : [];
   const unrelated =
-    snapshot.workingCopy.vcs !== "git" &&
     review &&
-    changes.length > 0 &&
-    review.changes.length > 0 &&
-    !changes.some((id) => review.changes.includes(id)) &&
-    !commits.some((id) => review.commits.includes(id));
+    previousChanges.length > 0 &&
+    !changes.some((id) => previousChanges.includes(id)) &&
+    !commits.some((id) => queryHasSnapshotCommit(db, review.id, id));
   let id: ReviewId;
   if (!review || fresh || review.closed || unrelated) {
     if (review) updateReviewBookmarkCleared(db, review.id);
     // Keep the historical local alias prefix for both backends so existing aliases stay valid.
     id = insertReviewIfMissing(db, reviewAlias({ workingCopy, id: newId }), newId).id;
-    upsertLocalReview(db, workingCopyBookmark, newId);
+    upsertLocalReview(db, bookmarkKey(snapshot), id);
   } else id = review.id;
 
   upsertReviewCommits(db, id, "commit_position", commits);
@@ -81,4 +111,9 @@ export function storeLocalSnapshot(
   insertReviewChanges(db, id, changes);
   updateReviewBookmark(db, id, workingCopy, bookmark);
   return id;
+}
+
+/** Scope each bookmark to its checkout, including the empty name for unbookmarked work. */
+function bookmarkKey(snapshot: LocalSnapshot): string {
+  return JSON.stringify([snapshot.workingCopy.id, snapshot.bookmark || ""]);
 }

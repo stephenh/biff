@@ -31,6 +31,37 @@ export function beginHunkGeneration(
   return { review, source, version };
 }
 
+/**
+ * Start a comparison on the replacement review as soon as GitHub confirms the PR closed.
+ * A newer read may still be waiting for GitHub. If it fails, this comparison stays usable.
+ */
+export function beginReplacementGeneration(
+  storage: Storage,
+  review: ReviewId,
+  previous: HunkGeneration,
+): HunkGeneration {
+  const token = beginHunkGeneration(storage, review, "local");
+  // Remember which comparison the pending read can replace. Opening the bookmark again
+  // advances the replacement's generation, so the pending read must leave that newer edit alone.
+  if (!isCurrentHunkGeneration(storage, previous.review, "local", previous))
+    versionsFor(storage).set(`${previous.review}:replacement:${review}`, token.version);
+  return token;
+}
+
+/** Can this read still update the replacement after another request discovered the closure first? */
+export function canContinueLocalRead(
+  storage: Storage,
+  review: ReviewId,
+  previous: HunkGeneration,
+): boolean {
+  const version = versionsFor(storage).get(`${previous.review}:replacement:${review}`);
+  return (
+    version !== undefined &&
+    isCurrentHunkGeneration(storage, previous.review, "local", previous) &&
+    isCurrentHunkGeneration(storage, review, "local", { review, source: "local", version })
+  );
+}
+
 /** Whether `token` is still the latest generation for its review and source. */
 export function isCurrentHunkGeneration(
   storage: Storage,

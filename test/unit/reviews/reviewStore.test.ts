@@ -4,7 +4,7 @@ import {
   commentReadsByAlias,
 } from "../../../src/server/reviews/reviewCommentReads";
 import { findOrCreateLocalReview } from "../../../src/server/reviews/localReviews";
-import { closeReview, recordPullRequest } from "../../../src/server/reviews/reviews";
+import { recordPullRequest } from "../../../src/server/reviews/reviews";
 import type { LocalSnapshot } from "../../../src/shared/workingCopies/workingCopies";
 import type { ReviewId } from "../../../src/shared/reviews/reviews";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -73,8 +73,8 @@ describe("reviewStore", () => {
     const before = storage.db.query("SELECT * FROM review_commits ORDER BY id").all();
     const receipts = storage.db.query("SELECT * FROM review_comment_reads ORDER BY id").all();
 
-    // When an unrelated review lifecycle field changes
-    await closeReview(storage, reviewIdFor(storage, metadata.pr));
+    // When GitHub reports that the PR closed
+    await recordPullRequest(storage, metadata.pr, [], true);
 
     // Then the existing relational identities remain stable
     expect(storage.db.query("SELECT * FROM review_commits ORDER BY id").all()).toEqual(before);
