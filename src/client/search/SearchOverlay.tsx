@@ -99,7 +99,7 @@ export function SearchOverlay(props: SearchOverlayProps) {
     // hundreds of times in a large review, while the reader types.
     const timer = setInterval(listArrived, indexInterval);
 
-    /** Add the files that loaded since the last call to the search. */
+    /** Add the newly loaded files to the search. */
     function listArrived() {
       if (!arrived.length) return;
       const batch = arrived;
@@ -241,7 +241,7 @@ export function SearchOverlay(props: SearchOverlayProps) {
                     : ""}
                 </span>
               </button>
-              <span className="search-count">{group.lines.length}</span>
+              <span className="search-count">{group.count}</span>
             </summary>
             {group.shown.map((line) => (
               <button
@@ -263,7 +263,7 @@ export function SearchOverlay(props: SearchOverlayProps) {
                 {line.hidden && <span className="search-hidden">hidden</span>}
               </button>
             ))}
-            {group.lines.length > group.shown.length && (
+            {group.count > group.shown.length && (
               <p className="search-summary">
                 {group.shown.length
                   ? `Showing first ${group.shown.length} matching lines. Refine your search to see more.`
@@ -281,8 +281,9 @@ interface FileMatches {
   file: FileDiffMetadata;
   /** The file's index in the review. */
   index: number;
-  lines: SearchLine[];
-  /** The first of `lines`, within `fileLimit` and what earlier files left of `reviewLimit`. */
+  /** How many of the file's lines match. */
+  count: number;
+  /** The matching lines to list, up to `fileLimit` and the rest of `reviewLimit`. */
   shown: SearchLine[];
 }
 
@@ -296,15 +297,19 @@ function findMatches(
   let count = 0;
   let room = reviewLimit;
   for (const [index, file] of files.entries()) {
-    const lines = needle
-      ? linesByFile.get(file)!.filter((line) => line.lowerText.includes(needle))
-      : [];
+    const limit = Math.min(fileLimit, room);
+    const shown: SearchLine[] = [];
+    let matches = 0;
+    for (const line of needle ? linesByFile.get(file)! : []) {
+      if (!line.lowerText.includes(needle)) continue;
+      matches++;
+      if (shown.length < limit) shown.push(line);
+    }
     const names = `${file.name} ${file.prevName ?? ""}`.toLowerCase();
-    if (!lines.length && !names.includes(needle)) continue;
-    const shown = lines.slice(0, Math.min(fileLimit, room));
+    if (!matches && !names.includes(needle)) continue;
     room -= shown.length;
-    count += lines.length;
-    groups.push({ file, index, lines, shown });
+    count += matches;
+    groups.push({ file, index, count: matches, shown });
   }
   return { groups, count };
 }

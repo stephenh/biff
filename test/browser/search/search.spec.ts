@@ -269,13 +269,13 @@ test.describe("Review search", () => {
     // When the reader searches for the text on those lines
     await page.keyboard.press("Control+f");
     await page.getByRole("textbox", { name: "Search files and symbols" }).fill("item");
-    // Then the last file lists only the 50 lines that the first three left room for
+    // Then the last file lists only the remaining 50 lines
     await expect(
       page.locator(".search-results details").last().locator(".search-result"),
     ).toHaveCount(50);
   });
 
-  test("counts the matching lines that it doesn't list", async ({ page, biff }) => {
+  test("the summary counts unlisted matching lines too", async ({ page, biff }) => {
     // Given four new files that each have 150 matching lines
     await openNewFiles(page, biff, ["a.ts", "b.ts", "c.ts", "d.ts"], 150);
     // When the reader searches for the text on those lines

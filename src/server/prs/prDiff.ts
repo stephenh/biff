@@ -70,7 +70,8 @@ export async function openDiff(
     { head: diff.pr.head.sha, base: diff.pr.base.sha },
     files,
     async (reporter) => {
-      await services.threadSync.refresh(repo, number, live);
+      // Not `refresh`: it also waits for any sync that is still classifying this PR's hunks.
+      await services.threadSync.moveThreads(repo, number, live);
       // Saved-state reads wait only for threads to move to this comparison, not for
       // classification, which can download sources for seconds.
       await reporter.sharedReady();

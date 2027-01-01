@@ -125,8 +125,8 @@ export function useDiffSources(options: {
   /**
    * Whether the viewer must render again when this file's source loads.
    *
-   * In a saved PR diff, only the open file's source changes what the reader sees. The find box loads
-   * every file of that diff, and rendering the viewer for each one would make typing lag. In other
+   * In a saved PR diff, only the open file's source changes what the reader sees. The search overlay
+   * loads every file of that diff, and rendering the viewer for each one would make typing lag. In other
    * diffs, any file's source can show that its changes are imports, which changes the file list.
    */
   function changesView(diff: ImportClassifiedFile): boolean {
@@ -158,9 +158,12 @@ export function useDiffSources(options: {
   return {
     contentsOf,
     failed,
-    /** Changes when a source that `changesView` arrives or fails, for memos that read `contents`. */
+    /**
+     * Changes when a source that affects the view arrives or fails, for memos that read `contents`; see
+     * `changesView`.
+     */
     version,
-    /** The number of requests in flight whose source `changesView`. */
+    /** The number of requests in flight for sources that affect the view; see `changesView`. */
     loads,
     /** The open file may have imports that only its source can classify. */
     needsImportSource,

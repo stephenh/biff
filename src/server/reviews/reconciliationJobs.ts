@@ -11,7 +11,7 @@ export interface ReconciliationReporter {
   /**
    * Say that the threads have moved, so reads that wait for `waitForReviewState` can answer.
    *
-   * It resolves once the job that this one replaced has ended. Classify hunks only after that.
+   * The promise resolves once the replaced job ends. Classify hunks only after that.
    */
   sharedReady(): Promise<void>;
   running(path: string): void;
@@ -23,7 +23,7 @@ const jobs = perStorage(() => new Map<string, Job>());
  * Start the reconciliation job for a review's comparison, or return the one already running for it.
  *
  * A job for a new head or base replaces the old one. It moves the threads at once, because the reader
- * waits for that. It classifies the hunks only after the old job ends, so old work can't finish over
+ * waits for that. It classifies the hunks only after the old job ends, so old work can't overwrite
  * the new comparison's results; see `sharedReady`.
  */
 export function startReviewReconciliation(
@@ -125,7 +125,7 @@ export function retryReviewReconciliation(
 /**
  * Run a job, and record its progress and any failure in its status.
  *
- * `previous` is the end of the job that it replaced. On Retry, it's the end of its own failed run.
+ * `previous` resolves when the replaced job ends or, on Retry, when this job's failed run ends.
  */
 function run(job: Job, previous?: Promise<void>) {
   void job.shared.promise.catch(() => {});

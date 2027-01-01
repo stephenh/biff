@@ -101,6 +101,26 @@ describe("prDiff", () => {
     await sync;
   });
 
+  test("opening a PR while a sync is classifying its hunks doesn't delay the pending review", async () => {
+    // Given a PR that changes a multiline import, whose source GitHub is slow to send
+    const { caller, github, services, storage } = testContext();
+    openImportChange(github);
+    const held = github.hold("contents", "file.ts");
+    // And the inbox's sync is waiting for that source
+    const waiting = contentsRequested(github);
+    const sync = services.inbox.track(pr.repo, pr.number);
+    await waiting;
+    // And the reader opens the PR, which starts a job
+    await caller.pr.openDiff({ pr });
+    // When the PR page reads the pending review
+    const pending = await caller.pr.pendingReview({ pr });
+    // Then it answers while the sync still waits for the source
+    expect(pending.comments).toEqual([]);
+    held.release();
+    await sync;
+    await settleReviewReconciliations(storage);
+  });
+
   test("the pending review after a push doesn't wait for the job of the old head", async () => {
     // Given a PR that changes a multiline import, whose source GitHub is slow to send
     const { caller, github, storage } = testContext();
@@ -280,6 +300,17 @@ function openImportChange(github: FakeGitHub): ReturnType<FakeGitHub["open"]> {
     patch: gitPatch("file.ts", before, after),
     files: { [base]: { "file.ts": before }, [first]: { "file.ts": after } },
   });
+}
+
+/** Resolve when Biff next asks GitHub for a file's source, before GitHub answers. */
+function contentsRequested(github: FakeGitHub): Promise<void> {
+  const requested = Promise.withResolvers<void>();
+  const contents = github.contents.bind(github);
+  github.contents = (...args) => {
+    requested.resolve();
+    return contents(...args);
+  };
+  return requested.promise;
 }
 
 /** Fail every GitHub read that opening a PR could make. */

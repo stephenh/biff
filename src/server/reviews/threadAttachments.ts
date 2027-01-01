@@ -31,7 +31,7 @@ import type { PullRequestRef, ReviewId } from "../../shared/reviews/reviews";
 import { prAlias } from "../../shared/reviews/reviewAliases";
 import { errorMessage } from "../../shared/errors";
 
-/** The comparison that `sync` moved a PR's threads to, and its diff if `sync` downloaded it. */
+/** The PR's comparison after `sync` moved its threads, and the diff if `sync` downloaded it. */
 interface MovedThreads {
   pr: PullRequest;
   diff?: GitHubPatch;
@@ -54,7 +54,7 @@ export class ThreadSync {
   /**
    * Read the pending review after its draft comments have moved to the current comparison.
    *
-   * It asks GitHub only when Biff knows of a head or base that it hasn't moved the comments to yet. If
+   * It asks GitHub only when the comments aren't at the newest head and base that Biff knows yet. If
    * that fails, it returns the comments where they were; the page's refresh reports the error and retries.
    * The page shows no code until this answers, so it doesn't wait for a sync that is classifying hunks.
    */
@@ -165,7 +165,7 @@ export class ThreadSync {
   }
 
   /** Move the PR's threads to its current comparison, without waiting for its hunks; see `sync`. */
-  private moveThreads(
+  moveThreads(
     repo: string,
     number: number,
     review?: PullRequestDiff & GitHubPatch,
@@ -333,8 +333,8 @@ export class ThreadSync {
   /**
    * Save the PR's commits, and move its thread attachments to the current comparison.
    *
-   * It saves nothing when the head and base match the attachments' and the commits are saved. It returns
-   * the comparison whose hunks `saveHunks` should save, or undefined for a finished PR that Biff skips.
+   * It saves nothing when the attachments already match the head and base, and Biff has the commits. It
+   * returns the comparison for `saveHunks`, or undefined when Biff skips a finished PR.
    * Each thread follows its hunk by content, not by line. A duplicated edit still needs its
    * selected text and coordinates to match. If the author keeps pushing during the sync, it starts over up
    * to twice, then throws.
@@ -375,7 +375,7 @@ export class ThreadSync {
     const diff = supplied ?? (await this.github.patch(repo, pr.base.sha, pr.head.sha));
     const current = await commentHunks(diff.patch);
 
-    // Do all the slow reads before the check below. An old thread can need the diff it was written on.
+    // Do all the slow reads before the check below. An old thread can need its original diff.
     const commits = supplied?.commits ?? (await this.github.commits(repo, number));
     // Several imported GitHub threads can come from the same commit, so read each diff once.
     const originals = new Map<string, Promise<CommentHunks>>();
@@ -466,9 +466,9 @@ export class ThreadSync {
   /**
    * Classify and save the hunks of a comparison, unless Biff already has them.
    *
-   * It can download many files' sources, so nothing that the reader waits for should wait for it. It leaves
-   * the hunks to the review's reconciliation job when one is running: `pr.openDiff` starts that job, which
-   * calls `refresh` and then classifies the hunks itself.
+   * It can download many files' sources, so don't make the reader wait for it. When the review's
+   * reconciliation job is running, this leaves the hunks to it. `pr.openDiff` starts that job, which calls
+   * `moveThreads` and then classifies the hunks itself.
    *
    * It returns false when it couldn't save them; see `recordPrHunks`. I.e. the author pushed meanwhile.
    */

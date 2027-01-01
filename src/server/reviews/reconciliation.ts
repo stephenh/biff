@@ -70,7 +70,7 @@ export function needsPrHunks(
  * patch from the hunks; see `readSavedPatch`. Returns undefined when GitHub
  * truncated the diff, because recording it would mark the missing hunks as gone. Pass only the full diff, never a single commit's.
  */
-export async function classifyPrHunks(
+async function classifyPrHunks(
   github: Pick<GitHubClient, "comparison" | "contents">,
   pr: string,
   review: Pick<PullRequestDiff, "pr"> & GitHubPatch,
