@@ -5,6 +5,7 @@ import {
   identifyHunks,
   identifyMetadata,
   type RenderedHunk,
+  type RenderedMetadata,
   matchesHunk,
   type HunkIdentity,
 } from "../../shared/diffs/hunkIdentity";
@@ -16,7 +17,7 @@ import { trpc } from "../resources/trpc";
 
 export interface HunkProgress {
   hunks: RenderedHunk[];
-  metadata: HunkIdentity[];
+  metadata: RenderedMetadata[];
   approvals: ReviewedHunk[] | undefined;
   reviewed(unit: HunkIdentity): boolean;
   save(hunk: HunkIdentity, value: boolean, remember?: boolean): boolean;
@@ -46,12 +47,11 @@ export function useLogicalHunks(
       : null,
   );
   const [hunks, setHunks] = useState<RenderedHunk[]>([]);
-  const [metadata, setMetadata] = useState<HunkIdentity[]>([]);
+  const [metadata, setMetadata] = useState<RenderedMetadata[]>([]);
   const [identified, setIdentified] = useState(false);
   const saved = resource.data;
   const [error, setError] = useState("");
   const [undo, setUndo] = useState<HunkProgress["undo"]>();
-  const units = useMemo(() => [...hunks, ...metadata], [hunks, metadata]);
 
   useEffect(() => {
     let active = true;
@@ -113,7 +113,7 @@ export function useLogicalHunks(
   }
 
   /**
-   * File actions are atomic batches of text and non-text review units.
+   * Save the entry's text and the path's shared metadata in one batch.
    *
    * Returns false, and saves nothing, until the saved progress and the hunks are ready.
    */
@@ -122,7 +122,10 @@ export function useLogicalHunks(
     if (
       !path ||
       !persist(
-        units.filter((unit) => unit.path === path),
+        [
+          ...hunks.filter((hunk) => hunk.fileIndex === fileIndex),
+          ...metadata.filter((unit) => unit.path === path),
+        ],
         value,
         `Review ${path}`,
       )

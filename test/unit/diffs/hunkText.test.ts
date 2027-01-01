@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { parsePatchFiles } from "@pierre/diffs";
-import { identifyHunks, identifyMetadata } from "../../../src/shared/diffs/hunkIdentity";
+import {
+  identifyHunks,
+  identifyMetadata,
+  identifyPatchUnits,
+} from "../../../src/shared/diffs/hunkIdentity";
 import { captureHunkTexts } from "../../../src/shared/diffs/hunkText";
 import { splitSemanticChanges } from "../../../src/shared/diffs/semanticChanges";
 
@@ -127,6 +132,21 @@ describe("hunkText", () => {
     // Then the rename is retained independently of source coordinates
     expect(texts).toEqual([
       { diffText: "rename from old.ts\nrename to new.ts\n", oldLine: 0, newLine: 0 },
+    ]);
+  });
+
+  test("keeps each entry's mode when a file changes type at the same path", async () => {
+    // Given Git replaces an executable with a symlink
+    const patch = readFileSync(
+      new URL("../../fixtures/type-change.patch", import.meta.url),
+      "utf8",
+    );
+    // When Biff captures the patch for review history
+    const { metadata, texts } = await identifyPatchUnits(patch, "head");
+    // Then each metadata unit describes its own diff entry
+    expect(metadata.map((unit) => texts.get(unit)?.diffText)).toEqual([
+      "deleted file mode 100755\n",
+      "new file mode 120000\n",
     ]);
   });
 

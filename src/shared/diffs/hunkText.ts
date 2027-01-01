@@ -1,5 +1,5 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type { RenderedHunk, HunkIdentity } from "./hunkIdentity";
+import type { RenderedHunk, RenderedMetadata, HunkIdentity } from "./hunkIdentity";
 
 export interface HunkText {
   diffText: string;
@@ -20,7 +20,7 @@ export interface HunkText {
 export function captureHunkTexts(
   files: FileDiffMetadata[],
   hunks: RenderedHunk[],
-  metadata: HunkIdentity[] = [],
+  metadata: RenderedMetadata[] = [],
   contextLines = 0,
 ): Map<HunkIdentity, HunkText> {
   const result = new Map<HunkIdentity, HunkText>();
@@ -82,20 +82,21 @@ export function captureHunkTexts(
         row += content.deletions + content.additions;
       }
     }
-    for (const unit of metadata.filter((entry) => entry.path === file.name)) {
-      const lines: string[] = [];
-      if (file.prevName) lines.push(`rename from ${file.prevName}`, `rename to ${file.name}`);
-      if (file.prevMode) lines.push(`old mode ${file.prevMode}`, `new mode ${file.mode}`);
-      else if (file.type === "new") lines.push(`new file mode ${file.mode ?? "100644"}`);
-      else if (file.type === "deleted") lines.push(`deleted file mode ${file.mode ?? "100644"}`);
-      if (file.prevObjectId && file.newObjectId)
-        lines.push(`index ${file.prevObjectId}..${file.newObjectId}`);
-      result.set(unit, {
-        diffText: lines.join("\n") + (lines.length ? "\n" : ""),
-        oldLine: 0,
-        newLine: 0,
-      });
-    }
+  }
+  for (const unit of metadata) {
+    const file = files[unit.fileIndex];
+    const lines: string[] = [];
+    if (file.prevName) lines.push(`rename from ${file.prevName}`, `rename to ${file.name}`);
+    if (file.prevMode) lines.push(`old mode ${file.prevMode}`, `new mode ${file.mode}`);
+    else if (file.type === "new") lines.push(`new file mode ${file.mode ?? "100644"}`);
+    else if (file.type === "deleted") lines.push(`deleted file mode ${file.mode ?? "100644"}`);
+    if (file.prevObjectId && file.newObjectId)
+      lines.push(`index ${file.prevObjectId}..${file.newObjectId}`);
+    result.set(unit, {
+      diffText: lines.join("\n") + (lines.length ? "\n" : ""),
+      oldLine: 0,
+      newLine: 0,
+    });
   }
   return result;
 }

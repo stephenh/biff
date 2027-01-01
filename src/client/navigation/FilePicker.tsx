@@ -11,6 +11,7 @@ import { isTyping } from "../app/shortcuts";
 interface FileHunkProgress {
   reviewed: number;
   total: number;
+  complete: boolean;
 }
 
 /** Browse files without loading source or changing the review until the reviewer picks a file. */
@@ -19,8 +20,6 @@ export function FilePicker(props: {
   touch?: boolean;
   files: FileDiffMetadata[];
   index: number;
-  /** Files whose reviewable hunks are all approved. */
-  reviewedPaths?: ReadonlySet<string>;
   hunkProgress?: FileHunkProgress[];
   progressReady?: boolean;
   onSelect(index: number): void;
@@ -35,11 +34,9 @@ export function FilePicker(props: {
   const matches = props.files
     .map((file, index) => {
       const progress = props.hunkProgress?.[index];
-      const unreviewed =
-        !isAutoReviewedFile(file.name) &&
-        (progress
-          ? progress.total > progress.reviewed
-          : !props.reviewedPaths?.has(file.name) && hunkStarts(file).length > 0);
+      const unreviewed = progress
+        ? !progress.complete
+        : !isAutoReviewedFile(file.name) && hunkStarts(file).length > 0;
       return { file, index, unreviewed, progress };
     })
     .filter((entry) => words.every((word) => entry.file.name.toLowerCase().includes(word)))
@@ -162,7 +159,7 @@ export function FilePicker(props: {
       >
         {matches.map((entry, index) => (
           <button
-            key={entry.file.name}
+            key={entry.index}
             id={`${id}-${entry.index}`}
             role="option"
             aria-selected={index === active}
@@ -173,7 +170,6 @@ export function FilePicker(props: {
               file={entry.file}
               progress={entry.progress}
               ready={props.progressReady !== false}
-              viewed={Boolean(props.reviewedPaths?.has(entry.file.name))}
             />
             <FileChangeTag type={entry.file.type} />
             <span className="file-picker-name">
@@ -185,7 +181,7 @@ export function FilePicker(props: {
                 {entry.progress.reviewed}/{entry.progress.total}
               </span>
             )}
-            {Boolean(props.reviewedPaths?.has(entry.file.name)) && (
+            {entry.progress?.complete && (
               <span className="file-picker-reviewed" aria-label="Reviewed">
                 ✓
               </span>
@@ -208,13 +204,12 @@ function HunkProgress(props: {
   file: FileDiffMetadata;
   progress?: FileHunkProgress;
   ready: boolean;
-  viewed: boolean;
 }) {
   const automatic = isAutoReviewedFile(props.file.name);
   const total = props.progress?.total ?? hunkStarts(props.file).length;
-  const reviewed = props.progress?.reviewed ?? (props.viewed ? total : 0);
+  const reviewed = props.progress?.reviewed ?? 0;
   // Raw patches have totals but no reviewed marks, so "0 of N reviewed" would claim state Biff never saved.
-  const unsaved = !props.progress && !props.viewed;
+  const unsaved = !props.progress;
   const label = automatic
     ? "Auto-reviewed; excluded from hunk totals"
     : !props.ready
@@ -228,7 +223,7 @@ function HunkProgress(props: {
       ? 0
       : total
         ? reviewed / total
-        : props.viewed
+        : props.progress?.complete
           ? 1
           : 0;
   return <ProgressRing label={label} fraction={fraction} />;

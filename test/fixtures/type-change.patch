@@ -1,0 +1,12 @@
+diff --git a/a b/a
+deleted file mode 100755
+--- a/a
++++ /dev/null
+@@ -1 +0,0 @@
+-echo hello
+diff --git a/a b/a
+new file mode 120000
+--- /dev/null
++++ b/a
+@@ -0,0 +1 @@
++target

@@ -7,8 +7,8 @@ import { UnreadThreadBadge } from "../reviews/UnreadThreadBadge";
 interface Props {
   entries: FileEntry<Pick<FileDiffMetadata, "name" | "type">>[];
   index: number;
-  /** Files whose reviewable hunks are all approved. */
-  reviewedPaths?: ReadonlySet<string>;
+  /** Approval status in the same order as the rail entries. */
+  progress: { complete: boolean }[];
   unreadThreads?: Record<string, number>;
   currentProgress?: ReactNode;
   currentReviewToggle?: ReactNode;
@@ -27,10 +27,7 @@ export function FileRail(props: Props) {
     <div className="file-rail">
       <div className="file-rail-track" style={{ "--file-index": props.index } as CSSProperties}>
         {props.entries.map((entry, index) => (
-          <div
-            className={`file-tile${index === props.index ? " current-file" : ""}`}
-            key={entry.file.name}
-          >
+          <div className={`file-tile${index === props.index ? " current-file" : ""}`} key={index}>
             <div className="file-name-box">
               {index === props.index && props.currentReviewToggle}
               <FileChangeTag type={entry.file.type} />
@@ -44,14 +41,11 @@ export function FileRail(props: Props) {
                   >
                     <CurrentFileLabel
                       path={entry.file.name}
-                      viewed={Boolean(props.reviewedPaths?.has(entry.file.name))}
+                      viewed={props.progress[index].complete}
                     />
                   </button>
                 ) : (
-                  <CopyPath
-                    path={entry.file.name}
-                    viewed={Boolean(props.reviewedPaths?.has(entry.file.name))}
-                  />
+                  <CopyPath path={entry.file.name} viewed={props.progress[index].complete} />
                 )
               ) : (
                 <button
@@ -61,11 +55,7 @@ export function FileRail(props: Props) {
                   tabIndex={Math.abs(index - props.index) === 1 ? 0 : -1}
                   onClick={() => props.onSelect(index)}
                 >
-                  <span
-                    className={
-                      props.reviewedPaths?.has(entry.file.name) ? "viewed-file" : undefined
-                    }
-                  >
+                  <span className={props.progress[index].complete ? "viewed-file" : undefined}>
                     {basename(entry.file.name)}
                   </span>
                 </button>
