@@ -13,11 +13,10 @@ import {
 } from "../discussions/discussionActions";
 import {
   editVersion,
-  hasSubmittedMessage,
-  newMessage,
   updateDiscussion,
   type StoredDiscussion,
 } from "../discussions/discussionThreads";
+import { hasSubmittedMessage, newMessage } from "../discussions/reviewMessages";
 import type { PullRequestRef } from "../../shared/reviews/reviews";
 
 export interface AgentTurn {

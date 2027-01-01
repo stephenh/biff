@@ -26,7 +26,8 @@ import type { GitHubClient } from "../github/githubClient";
 import type { FileSources } from "../pullRequests/fileSources";
 import type { Storage } from "../database/storage";
 import { classifyPrHunks, needsPrHunks } from "../progress/recordPrHunks";
-import { reviewReconciliation } from "../reviews/reconciliationJobs";
+import { reviewReconciliation, waitForReviewState } from "../reviews/reconciliationJobs";
+import type { PullRequestRef, ReviewId } from "../../shared/reviews/reviews";
 import { prAlias } from "../../shared/reviews/reviewAliases";
 import { errorMessage } from "../../shared/errors";
 
@@ -41,6 +42,20 @@ export class ThreadSync {
     private github: Pick<GitHubClient, "pullRequest" | "patch">,
     private sources: Pick<FileSources, "contents">,
   ) {}
+
+  /** Read the pending review after its draft comments have moved to the current comparison. */
+  async pendingReview(
+    pr: PullRequestRef,
+    findOrCreateReviewId: () => Promise<ReviewId>,
+  ): Promise<PendingReview> {
+    const alias = prAlias(pr.repo, pr.number);
+    await waitForReviewState(this.storage, alias);
+    // Reconciliation moves threads before it classifies hunks. If it's still classifying,
+    // the draft locations are ready and another refresh would repeat the move.
+    if (reviewReconciliation(this.storage, alias)?.state !== "running")
+      await this.refresh(pr.repo, pr.number);
+    return readPendingReview(this.storage, await findOrCreateReviewId());
+  }
 
   /**
    * Save an exact source anchor before acknowledging a review comment, even if the PR has since moved.

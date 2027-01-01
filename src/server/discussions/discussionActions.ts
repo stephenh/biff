@@ -2,15 +2,14 @@ import type { Discussion, ReviewThread } from "../../shared/discussions/discussi
 import type { Storage } from "../database/storage";
 import {
   editVersion,
-  hasSubmittedMessage,
   humanChange,
   markRead,
-  newMessage,
   readDiscussion,
   updateDiscussion,
   subscribeDiscussion,
   type StoredDiscussion,
 } from "./discussionThreads";
+import { hasSubmittedMessage, newMessage } from "./reviewMessages";
 import { requireReviewSnapshot, findOrCreateReview } from "../reviews/reviews";
 import { readSnapshot } from "../reviews/reviewSnapshots";
 import { StaleWorkingTree } from "../workingCopies/gitWorkingCopyProvider";

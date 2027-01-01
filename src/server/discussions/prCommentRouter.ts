@@ -5,13 +5,14 @@ import type {
   Conversation,
   GitHubComment,
 } from "../../shared/discussions/githubComments";
-import { editOrDeleteInDiscussion } from "./discussionActions";
-import { markRead, notifyDiscussion, updateDiscussion } from "./discussionThreads";
-import { refreshConversation, saveCommentReceipt } from "../pullRequests/conversationImport";
-import { updateGitHubCommentResolved } from "../stores/reviewMessageStore";
+import {
+  resolveComment,
+  resolveThread,
+  postInlineComment,
+  editOrDeleteComment,
+} from "../pullRequests/prComments";
 import { procedure } from "../trpc/init";
 import { PullRequestRef } from "../trpc/refs";
-import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import {
   CommentText,
   CommitSha,
@@ -31,19 +32,11 @@ export const prCommentRouter = {
     .input(type({ pr: PullRequestRef, id: "number.integer > 0", resolved: "boolean" }))
     .mutation((options): { resolved: boolean } => {
       const input = options.input;
-      const db = options.ctx.services.storage.db;
-      if (!updateGitHubCommentResolved(db, reviewAlias(input.pr), input.id, input.resolved))
+      if (!resolveComment(options.ctx.services.storage, input))
         throw new TRPCError({ code: "NOT_FOUND", message: "Comment not found in this PR" });
       return { resolved: input.resolved };
     }),
 
-  /**
-   * Resolve or reopen a GitHub review thread.
-   *
-   * Resolving also marks the thread's displayed messages, `keys`, read. A reply the reader hadn't
-   * loaded stays unread. Answers with the conversation and the thread's new state, which the browser
-   * shows in place of its optimistic change.
-   */
   resolveThread: procedure
     .input(
       type({
@@ -54,52 +47,10 @@ export const prCommentRouter = {
       }),
     )
     .mutation(async (options): Promise<Conversation> => {
-      const input = options.input;
-      const services = options.ctx.services;
-      const github = services.github;
-      const repo = input.pr.repo;
-      const number = input.pr.number;
-      const alias = reviewAlias(input.pr);
-
-      // Resolve and reopen one GitHub thread one request at a time, in the order the server received them. Each reads the
-      // conversation, may call GitHub, then updates the local discussion; two tabs toggling one thread must not interleave.
-      const queue = `github-thread:${alias}:${input.id}`;
-      return options.ctx.services.storage.serialize(queue, async () => {
-        // Find the thread and its messages.
-        const conversation = await refreshConversation(
-          services.storage,
-          github,
-          services.threadSync,
-          repo,
-          number,
-        );
-        const root = conversation.inline.find(
-          (comment) => !comment.in_reply_to_id && comment.reviewThread?.id === input.id,
-        );
-        if (!root?.reviewThread)
-          throw new TRPCError({ code: "NOT_FOUND", message: "Thread not found in this PR" });
-        const comments = conversation.inline.filter(
-          (comment) => comment.id === root.id || comment.in_reply_to_id === root.id,
-        );
-
-        const resolution = await services.publication.resolveThread(
-          repo,
-          number,
-          input.id,
-          input.resolved,
-        );
-
-        // Keep Biff's saved copy of the thread, and its read receipts, in step with GitHub.
-        const storage = options.ctx.services.storage;
-        const discussion = await updateDiscussion(storage, alias, (discussion) => {
-          for (const thread of discussion.threads)
-            if (thread.messages.some((message) => message.published?.id === root.id))
-              thread.resolved = resolution.resolved;
-          if (resolution.resolved) markRead(discussion, input.keys);
-        });
-        for (const comment of comments) comment.reviewThread = resolution;
-        return { ...conversation, commentReads: discussion.commentReads };
-      });
+      const conversation = await resolveThread(options.ctx.services, options.input);
+      if (!conversation)
+        throw new TRPCError({ code: "NOT_FOUND", message: "Thread not found in this PR" });
+      return conversation;
     }),
 
   /** Post a general PR comment, or a reply to a review thread's root comment. */
@@ -123,13 +74,6 @@ export const prCommentRouter = {
       );
     }),
 
-  /**
-   * Publish one line comment immediately, outside a review.
-   *
-   * A comment with a pending-comment ID is saved in the pending review before publication, and
-   * follows its hunk to the PR's current head, so a failed publication never loses it. A retried
-   * submission ID recovers an earlier success.
-   */
   postInlineComment: procedure
     .input(
       type({
@@ -139,40 +83,7 @@ export const prCommentRouter = {
         ...SubmissionId,
       }),
     )
-    .mutation(async (options): Promise<GitHubComment> => {
-      const input = options.input;
-      const services = options.ctx.services;
-      const repo = input.pr.repo;
-      const number = input.pr.number;
-      const posted = await services.publication.inlineComment(
-        repo,
-        number,
-        input.commitId,
-        input.comment,
-        input.submissionId,
-        input.comment.id
-          ? () =>
-              services.threadSync.prepareInlineComment(repo, number, input.commitId, input.comment)
-          : undefined,
-      );
-
-      // Link the receipt to the pending message even when a legacy marker names another ID.
-      const storage = options.ctx.services.storage;
-      await storage.serialize("review", async () =>
-        storage.db.transaction(() =>
-          saveCommentReceipt(
-            storage.db,
-            reviewAlias(input.pr),
-            posted,
-            "inline_comment",
-            input.comment,
-          ),
-        )(),
-      );
-      notifyDiscussion(storage);
-      await services.threadSync.refresh(repo, number);
-      return posted;
-    }),
+    .mutation((options) => postInlineComment(options.ctx.services, options.input)),
 
   /** Edit or delete one of the reader's published comments, keeping Biff's saved copy in step. */
   editOrDeleteComment: procedure
@@ -187,23 +98,10 @@ export const prCommentRouter = {
     )
     .mutation(async (options): Promise<{ saved: true }> => {
       const input = options.input;
-      const publication = options.ctx.services.publication;
-      const repo = input.pr.repo;
-      const number = input.pr.number;
       if (input.action === "edit" && input.body === undefined)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid comment" });
       const value = input.action === "edit" ? input.body : undefined;
-      const storage = options.ctx.services.storage;
-      await publication.editOrDeleteComment(repo, number, input.id, input.kind, value);
-      // Change GitHub before taking the review queue, then keep Biff's saved copy in step.
-      if (input.kind === "inline")
-        await updateDiscussion(storage, reviewAlias(input.pr), (discussion) => {
-          // editOrDeleteInDiscussion can remove a thread, so iterate over a copy.
-          for (const thread of discussion.threads.slice()) {
-            const message = thread.messages.find((entry) => entry.published?.id === input.id);
-            if (message) editOrDeleteInDiscussion(discussion, thread, message.id, value);
-          }
-        });
+      await editOrDeleteComment(options.ctx.services, input.pr, input.id, input.kind, value);
       return { saved: true };
     }),
 

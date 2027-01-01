@@ -4,10 +4,10 @@ import { AgentSessions } from "../../../src/server/agentSessions/agentSessions";
 import {
   editVersion,
   humanChange,
-  newMessage,
   readDiscussion,
   updateDiscussion,
 } from "../../../src/server/discussions/discussionThreads";
+import { newMessage } from "../../../src/server/discussions/reviewMessages";
 import {
   editOrDeleteInDiscussion,
   replyToThread,

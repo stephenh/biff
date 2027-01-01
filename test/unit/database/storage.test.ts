@@ -7,10 +7,10 @@ import { findOrCreateReview } from "../../../src/server/reviews/reviews";
 import {
   editVersion,
   humanChange,
-  newMessage,
   readDiscussion,
   updateDiscussion,
 } from "../../../src/server/discussions/discussionThreads";
+import { newMessage } from "../../../src/server/discussions/reviewMessages";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Storage } from "../../../src/server/database/storage";

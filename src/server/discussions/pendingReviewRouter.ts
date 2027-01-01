@@ -1,17 +1,10 @@
 import { type } from "arktype";
 import type { GitHubComment } from "../../shared/discussions/githubComments";
 import type { PendingReview, ReviewSubmission } from "../../shared/discussions/pendingReview";
-import { saveReviewReceipt } from "../pullRequests/prReviews";
-import { queryHasPullRequest } from "../stores/prStore";
-import { insertUserStateIfMissing } from "../stores/prUserStateStore";
-import { clearPublishedPendingReview, readPendingReview } from "./pendingReviews";
-import { reviewReconciliation, waitForReviewState } from "../reviews/reconciliationJobs";
-import { captureSinceReview, recordSinceReview } from "../progress/sinceReview";
+import { submitPrReview } from "../pullRequests/prReviewSubmission";
 import { CommitSha, PendingCommentInput, SubmissionId } from "../trpc/schemas";
 import { procedure } from "../trpc/init";
 import { findOrCreateReviewId, findReviewId, PullRequestRef } from "../trpc/refs";
-import { queryReviewByAlias } from "../stores/reviewStore";
-import { prAlias, reviewAlias } from "../../shared/reviews/reviewAliases";
 
 /** Up to 100 pending comments, each with its own ID, as GitHub's review API accepts them. */
 const PendingComments = PendingCommentInput.array()
@@ -36,17 +29,11 @@ export const pendingReviewRouter = {
   /** The durable pending review, with its comments moved to the PR's current head where they still match. */
   pendingReview: procedure
     .input(type({ pr: PullRequestRef }))
-    .query(async (options): Promise<PendingReview> => {
-      const storage = options.ctx.services.storage;
-      const alias = reviewAlias(options.input.pr);
-      await waitForReviewState(storage, alias);
-      if (reviewReconciliation(storage, alias)?.state !== "running")
-        await options.ctx.services.threadSync.refresh(
-          options.input.pr.repo,
-          options.input.pr.number,
-        );
-      return readPendingReview(storage, await findOrCreateReviewId(options.ctx, options.input.pr));
-    }),
+    .query((options): Promise<PendingReview> =>
+      options.ctx.services.threadSync.pendingReview(options.input.pr, () =>
+        findOrCreateReviewId(options.ctx, options.input.pr),
+      ),
+    ),
 
   /**
    * Save the whole pending review.
@@ -92,15 +79,8 @@ export const pendingReviewRouter = {
         ...SubmissionId,
       }),
     )
-    .mutation(async (options): Promise<GitHubComment> => {
+    .mutation((options): Promise<GitHubComment> => {
       const input = options.input;
-      const services = options.ctx.services;
-      const storage = services.storage;
-      const repo = input.pr.repo;
-      const number = input.pr.number;
-      const alias = prAlias(repo, number);
-      if (input.event !== "APPROVE" && !input.body.trim() && input.comments.length === 0)
-        throw new Error("Write a review or add an inline comment first");
       const submission: ReviewSubmission = {
         event: input.event,
         body: input.body,
@@ -108,74 +88,9 @@ export const pendingReviewRouter = {
         baseCommitId: input.baseCommitId,
         comments: input.comments,
       };
-
-      const seenChanges = services.inbox.newChangesVersion(alias, submission.commitId);
-      let comparison: ReturnType<typeof captureSinceReview>;
-      const review = await services.publication.submitReview(
-        repo,
-        number,
-        submission,
-        input.submissionId,
-        prepareReview,
-      );
-      // Recovered reviews skip preparation. Record their comparison only if it is still available.
-      const captured = comparison ?? (await captureComparison());
-
-      /** Capture the exact comparison the reader saw, even if the base changes during the write. */
-      async function captureComparison() {
-        if (!submission.baseCommitId) return;
-        const reviewed = await findReviewId(options.ctx, input.pr);
-        if (reviewed)
-          return captureSinceReview(
-            storage.db,
-            reviewed,
-            submission.commitId,
-            submission.baseCommitId,
-          );
-      }
-
-      /** Keep the reviewed hunks for the next "since review" diff before a refresh can replace them. */
-      async function prepareReview(): Promise<ReviewSubmission> {
-        await waitForReviewState(storage, alias);
-        comparison = await captureComparison();
-        if (submission.baseCommitId && !comparison)
-          throw new Error(
-            "The reviewed comparison is no longer current. Refresh the PR before submitting.",
-          );
-        return services.threadSync.prepareReview(repo, number, submission);
-      }
-
-      // Remove the sent text from the pending review, and record the review for the inbox and for
-      // "since review" diffs.
-      // GitHub calls came in between, so each step looks the review up again rather than reusing `reviewed`.
-      await clearPublishedPendingReview(
-        storage,
-        await findOrCreateReviewId(options.ctx, input.pr),
-        submission,
-        review.id,
-      );
-      services.inbox.recordReview(alias, review, seenChanges);
-      // GitHub's review decision may have changed; read it rather than guess.
-      void services.prSync.refresh(repo, number);
-      if (captured)
-        await storage.serialize("review", async () =>
-          storage.db.transaction(() => {
-            const db = storage.db;
-            const current = queryReviewByAlias(db, alias);
-            if (!current || !queryHasPullRequest(db, alias)) return;
-            saveReviewReceipt(db, alias, review);
-            insertUserStateIfMissing(db, alias);
-            recordSinceReview(
-              db,
-              current.id,
-              review.user.login,
-              review.id,
-              submission.commitId,
-              captured.base,
-              captured.units,
-            );
-          })(),
-        );
-      return review;
+      return submitPrReview(options.ctx.services, input.pr, submission, input.submissionId, {
+        findReviewId: () => findReviewId(options.ctx, input.pr),
+        findOrCreateReviewId: () => findOrCreateReviewId(options.ctx, input.pr),
+      });
     }),
 };
