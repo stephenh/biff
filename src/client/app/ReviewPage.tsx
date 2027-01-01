@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ReviewProgressTarget } from "../progress/ReviewProgress";
+import { ReviewProgressTarget } from "../reviews/ReviewProgress";
 import { BiffMenu, ReviewNavigation } from "./ShellNavigation";
 
 /**

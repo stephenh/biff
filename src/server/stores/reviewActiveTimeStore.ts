@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { ActiveTimeSegment } from "../../shared/progress/activeTime";
+import type { ActiveTimeSegment } from "../../shared/reviews/reviewActiveTime";
 import type { ReviewId } from "../../shared/reviews/reviews";
 
 /**

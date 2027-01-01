@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { FileChangeTag } from "../viewer/FileChangeTag";
 import { hunkStarts } from "./navigation";
-import { isAutoReviewedFile } from "../../shared/progress/hunkProgress";
+import { isAutoReviewedFile } from "../../shared/reviews/logicalHunks";
 import { ModalHeader } from "../ui/ModalHeader";
 import { ProgressRing } from "../ui/ProgressRing";
 import { pickerShortcuts } from "../app/shortcutDefinitions";

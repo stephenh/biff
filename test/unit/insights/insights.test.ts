@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { updateInterruptedRuns } from "../../../src/server/stores/agentRunStore";
 import { stopServices, type Services } from "../../../src/server/daemon/services";
 import { Storage } from "../../../src/server/database/storage";
-import { readDiscussion } from "../../../src/server/discussions/discussionThreads";
+import { readDiscussion } from "../../../src/server/reviews/reviewThreads";
 import { createCaller } from "../../../src/server/trpc/router";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
 import { testServices } from "../../support/testServices";

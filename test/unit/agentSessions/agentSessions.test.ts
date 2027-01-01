@@ -4,20 +4,20 @@ import { AgentSessions } from "../../../src/server/agentSessions/agentSessions";
 import {
   editVersion,
   humanChange,
-  newMessage,
   readDiscussion,
   updateDiscussion,
-} from "../../../src/server/discussions/discussionThreads";
+} from "../../../src/server/reviews/reviewThreads";
+import { newMessage } from "../../../src/server/reviews/reviewMessages";
 import {
   editOrDeleteInDiscussion,
   replyToThread,
-} from "../../../src/server/discussions/discussionActions";
+} from "../../../src/server/reviews/reviewThreadActions";
 import { commitReview } from "../../../src/server/reviews/reviews";
-import { readSnapshot } from "../../../src/server/reviews/reviewSnapshots";
+import { readSnapshot } from "../../../src/server/agentSessions/reviewSnapshots";
 import { reviewAlias } from "../../../src/shared/reviews/reviewAliases";
 import type { LocalSnapshot } from "../../../src/shared/workingCopies/workingCopies";
-import type { ReviewThread } from "../../../src/shared/discussions/discussion";
-import type { AgentSession } from "../../../src/shared/agentSession";
+import type { AgentSession } from "../../../src/shared/agentSessions/agentSessions";
+import { newReviewThread } from "../../support/reviewThreads";
 
 describe("agentSessions", () => {
   let storage: Storage;
@@ -258,10 +258,10 @@ describe("agentSessions", () => {
       storage,
       reviewAlias({ workingCopy: session.snapshot.workingCopy.id, id: session.reviewId }),
       (discussion) => {
-        const posted = thread();
-        posted.messages.push({
-          ...newMessage("user", body, editVersion(discussion)),
-          id: "message",
+        const posted = newReviewThread({
+          commitId: session.snapshot.selected.commit_id,
+          excerpt: "code",
+          messages: [{ ...newMessage("user", body, editVersion(discussion)), id: "message" }],
         });
         humanChange(discussion, posted);
         discussion.threads.push(posted);
@@ -283,24 +283,5 @@ function snapshot(workingCopy: string): LocalSnapshot {
     selected,
     revisions: [selected],
     patch: "captured patch",
-  };
-}
-
-/** A Biff thread with stable IDs, before its first message. */
-function thread(): ReviewThread {
-  return {
-    id: "thread",
-    kind: "biff",
-    humanChangeVersion: 0,
-    resolved: false,
-    anchor: {
-      path: "file.ts",
-      line: 1,
-      endLine: 1,
-      side: "RIGHT",
-      commitId: "a".repeat(40),
-      excerpt: "code",
-    },
-    messages: [],
   };
 }
