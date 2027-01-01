@@ -1,4 +1,4 @@
-import type { ThreadSync } from "../../src/server/discussions/threadSync";
+import type { ThreadSync } from "../../src/server/reviews/threadAttachments";
 import type { Storage } from "../../src/server/database/storage";
 import type { GitHubClient } from "../../src/server/github/githubClient";
 import { Inbox } from "../../src/server/inbox/inbox";

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import type { GitHubComment } from "../../shared/discussions/githubComments";
-import type { PendingComment, ReviewSubmission } from "../../shared/discussions/pendingReview";
+import type { GitHubComment } from "../../shared/reviews/githubComments";
+import type { PendingComment, ReviewSubmission } from "../../shared/reviews/pendingReviews";
 
 /**
  * The hidden marker ending a published comment's body, which a retry finds to recover a lost receipt.

@@ -5,7 +5,7 @@ import {
   PullRequestStatusIndicators,
   reviewLabel,
 } from "../pullRequests/PullRequestStatusIndicators";
-import { UnreadThreadBadge } from "../discussions/UnreadThreadBadge";
+import { UnreadThreadBadge } from "../reviews/UnreadThreadBadge";
 
 /** Show one PR in an inbox, with its status badges and the triage menu. */
 export function InboxRow(props: {

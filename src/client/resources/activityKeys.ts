@@ -1,4 +1,4 @@
-import type { ReviewLine } from "../../shared/discussions/discussion";
+import type { ReviewLine } from "../../shared/reviews/reviewThreads";
 
 /**
  * Build every Activity key, so a reporter and the dialog that claims its entries agree on it.

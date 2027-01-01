@@ -1,11 +1,11 @@
-import { prFollowUpCount } from "../progress/followUps";
+import { prFollowUpCount } from "../reviews/followUps";
 import type { Database } from "bun:sqlite";
 import type { Storage } from "../database/storage";
 import type { GitHubClient } from "../github/githubClient";
 import type { InboxAction, InboxPR, InboxList, InboxTab } from "../../shared/inbox/inbox";
 import { isArchived } from "../../shared/inbox/inbox";
 import { applyPrUserAction, type PrUserState } from "../../shared/prs/prUserState";
-import type { GitHubComment } from "../../shared/discussions/githubComments";
+import type { GitHubComment } from "../../shared/reviews/githubComments";
 import type { PullRequestSummary } from "../../shared/pullRequests/pullRequests";
 import { unreadThreadCount } from "../pullRequests/conversation";
 import { saveReviewReceipt } from "../pullRequests/prReviews";

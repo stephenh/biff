@@ -9,18 +9,15 @@ import { readConversation } from "../../../src/server/pullRequests/conversation"
 import { saveCommentReceipt } from "../../../src/server/pullRequests/conversationImport";
 import { Storage } from "../../../src/server/database/storage";
 import { startReviewReconciliation } from "../../../src/server/reviews/reconciliationJobs";
-import type { Conversation } from "../../../src/shared/discussions/githubComments";
+import type { Conversation } from "../../../src/shared/reviews/githubComments";
 import type { PullRequest, PullRequestStatus } from "../../../src/shared/pullRequests/pullRequests";
 import { reviewWaitingStatus } from "../../../src/server/inbox/newChanges";
 import { createCaller } from "../../../src/server/trpc/router";
 import { testServices } from "../../support/testServices";
 import { idleThreadSync } from "../../fakes/FakeGitHub";
-import {
-  readDiscussion,
-  updateDiscussion,
-} from "../../../src/server/discussions/discussionThreads";
-import type { ReviewThread } from "../../../src/shared/discussions/discussion";
-import { editOrDeleteInDiscussion } from "../../../src/server/discussions/discussionActions";
+import { readDiscussion, updateDiscussion } from "../../../src/server/reviews/reviewThreads";
+import type { ReviewThread } from "../../../src/shared/reviews/reviewThreads";
+import { editOrDeleteInDiscussion } from "../../../src/server/reviews/reviewThreadActions";
 
 describe("pullRequestReads", () => {
   let storage: Storage;

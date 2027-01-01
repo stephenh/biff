@@ -1,8 +1,8 @@
 import { AgentSessions } from "../agentSessions/agentSessions";
-import { AgentRuns, type ExecuteTurn } from "../agentSessions/agentRuns";
+import { AgentRuns, type ExecuteTurn } from "../reviews/agentRuns";
 import { updateInterruptedRuns } from "../stores/agentRunStore";
-import { Publication } from "../discussions/publication";
-import { ThreadSync } from "../discussions/threadSync";
+import { Publication } from "../reviews/publication";
+import { ThreadSync } from "../reviews/threadAttachments";
 import type { GitHubClient } from "../github/githubClient";
 import { withHeadObservations } from "../github/pullRequestHeads";
 import { Inbox } from "../inbox/inbox";

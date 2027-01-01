@@ -4,10 +4,10 @@ import type {
   CommentAttachment,
   Conversation,
   GitHubComment,
-} from "../../shared/discussions/githubComments";
+} from "../../shared/reviews/githubComments";
 import type { Storage } from "../database/storage";
 import { queryReviewByAlias } from "../stores/reviewStore";
-import { commentReadsByAlias } from "../discussions/commentReads";
+import { commentReadsByAlias } from "../reviews/reviewCommentReads";
 import { queryCommentReads } from "../stores/reviewCommentReadStore";
 import type { ReviewId } from "../../shared/reviews/reviews";
 import {
@@ -17,7 +17,7 @@ import {
 } from "../stores/reviewMessageStore";
 import { queryAttachmentsByThread } from "../stores/threadAttachmentStore";
 import { queryReviewComments, queryReviewEvents } from "../stores/prReviewStore";
-import { commentReadKey, relevantComments } from "../../shared/discussions/commentActivity";
+import { commentReadKey, relevantComments } from "../../shared/reviews/commentActivity";
 
 /**
  * The PR's saved conversation, rebuilt from its messages rather than from a stored copy.

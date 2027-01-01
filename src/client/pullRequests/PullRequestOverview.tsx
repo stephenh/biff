@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { PullRequest, PullRequestStatus } from "../../shared/pullRequests/pullRequests";
-import type { ReviewSubmission } from "../../shared/discussions/pendingReview";
-import type { PendingReviewState } from "../discussions/usePendingReview";
+import type { ReviewSubmission } from "../../shared/reviews/pendingReviews";
+import type { PendingReviewState } from "../reviews/usePendingReview";
 import type { PullRequestRef } from "../../shared/reviews/reviews";
 import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { MentionTextarea } from "../ui/MentionTextarea";

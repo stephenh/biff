@@ -1,14 +1,14 @@
-import type { GitHubComment } from "../../shared/discussions/githubComments";
-import type { ReviewSubmission } from "../../shared/discussions/pendingReview";
+import type { GitHubComment } from "../../shared/reviews/githubComments";
+import type { ReviewSubmission } from "../../shared/reviews/pendingReviews";
 import { saveReviewReceipt } from "./prReviews";
 import { queryHasPullRequest } from "../stores/prStore";
 import { insertUserStateIfMissing } from "../stores/prUserStateStore";
 import type { PullRequestRef, ReviewId } from "../../shared/reviews/reviews";
 import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import type { Services } from "../daemon/services";
-import { clearPublishedPendingReview } from "../discussions/pendingReviews";
+import { clearPublishedPendingReview } from "../reviews/pendingReviews";
 import { waitForReviewState } from "../reviews/reconciliationJobs";
-import { captureSinceReview, recordSinceReview } from "../progress/sinceReview";
+import { captureSinceReview, recordSinceReview } from "../reviews/sinceReview";
 import { queryReviewByAlias } from "../stores/reviewStore";
 
 /** Publish the reader's review or recover a previous submission, then clear only the text GitHub received. */

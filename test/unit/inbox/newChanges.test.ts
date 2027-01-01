@@ -2,14 +2,14 @@ import { reviewIdFor } from "../../support/reviewIds";
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { Storage } from "../../../src/server/database/storage";
 import { Inbox } from "../../../src/server/inbox/inbox";
-import { hunkApprovals, updateHunkApprovals } from "../../../src/server/progress/logicalHunks";
-import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
-import { recordPrHunks } from "../../../src/server/progress/recordPrHunks";
+import { hunkApprovals, updateHunkApprovals } from "../../../src/server/reviews/logicalHunks";
+import { beginHunkGeneration } from "../../../src/server/reviews/hunkGenerations";
+import { recordPrHunks } from "../../../src/server/reviews/reconciliation";
 import { recordPullRequest } from "../../../src/server/reviews/reviews";
 import { queryReviewByAlias } from "../../../src/server/stores/reviewStore";
 import { acknowledgeNewChanges, newChangesStatus } from "../../../src/server/inbox/newChanges";
 import { inboxMatches } from "../../../src/shared/inbox/inbox";
-import type { GitHubComment } from "../../../src/shared/discussions/githubComments";
+import type { GitHubComment } from "../../../src/shared/reviews/githubComments";
 import type {
   PullRequestDiff,
   PullRequestSummary,
@@ -18,7 +18,7 @@ import { createApi } from "../../../src/server/daemon/api";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
 import { FakeGitHub, type FakeActivity, type FakePullRequest } from "../../fakes/FakeGitHub";
-import { followUpHunk } from "../../../src/server/progress/followUps";
+import { followUpHunk } from "../../../src/server/reviews/followUps";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { parsePatch } from "../../../src/client/viewer/patches";
 import { openInbox } from "../../support/openInbox";

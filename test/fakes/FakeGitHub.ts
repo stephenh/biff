@@ -17,7 +17,7 @@ import {
   type InlinePendingComment,
   type ThreadResolution,
 } from "../../src/server/github/githubClient";
-import type { ThreadSync } from "../../src/server/discussions/threadSync";
+import type { ThreadSync } from "../../src/server/reviews/threadAttachments";
 import type {
   InboxTab,
   PullEvent,
@@ -34,8 +34,8 @@ import type {
   PullRequestStatus,
   PullRequestSummary,
 } from "../../src/shared/pullRequests/pullRequests";
-import type { Conversation, GitHubComment } from "../../src/shared/discussions/githubComments";
-import type { ReviewSubmission } from "../../src/shared/discussions/pendingReview";
+import type { Conversation, GitHubComment } from "../../src/shared/reviews/githubComments";
+import type { ReviewSubmission } from "../../src/shared/reviews/pendingReviews";
 
 /** Skip attachment updates in tests that don't need a diff. */
 export const idleThreadSync: Pick<ThreadSync, "refresh"> = { refresh: async () => {} };

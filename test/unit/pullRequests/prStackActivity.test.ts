@@ -1,14 +1,14 @@
 import { reviewIdFor } from "../../support/reviewIds";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { FakeGitHub } from "../../fakes/FakeGitHub";
-import { recordLatestHunks, updateHunkApprovals } from "../../../src/server/progress/logicalHunks";
-import { beginHunkGeneration } from "../../../src/server/progress/hunkGenerations";
+import { recordLatestHunks, updateHunkApprovals } from "../../../src/server/reviews/logicalHunks";
+import { beginHunkGeneration } from "../../../src/server/reviews/hunkGenerations";
 import { findOrCreateReview, recordPullRequest } from "../../../src/server/reviews/reviews";
 import { Storage } from "../../../src/server/database/storage";
 import type { HunkIdentity } from "../../../src/shared/diffs/hunkIdentity";
 import type { StackedPullRequest } from "../../../src/shared/pullRequests/pullRequests";
 import { stopServices, type Services } from "../../../src/server/daemon/services";
-import { replyToThread } from "../../../src/server/discussions/discussionActions";
+import { replyToThread } from "../../../src/server/reviews/reviewThreadActions";
 import { createCaller } from "../../../src/server/trpc/router";
 import { testServices } from "../../support/testServices";
 

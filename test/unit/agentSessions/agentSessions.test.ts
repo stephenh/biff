@@ -6,18 +6,18 @@ import {
   humanChange,
   readDiscussion,
   updateDiscussion,
-} from "../../../src/server/discussions/discussionThreads";
-import { newMessage } from "../../../src/server/discussions/reviewMessages";
+} from "../../../src/server/reviews/reviewThreads";
+import { newMessage } from "../../../src/server/reviews/reviewMessages";
 import {
   editOrDeleteInDiscussion,
   replyToThread,
-} from "../../../src/server/discussions/discussionActions";
+} from "../../../src/server/reviews/reviewThreadActions";
 import { commitReview } from "../../../src/server/reviews/reviews";
-import { readSnapshot } from "../../../src/server/reviews/reviewSnapshots";
+import { readSnapshot } from "../../../src/server/agentSessions/reviewSnapshots";
 import { reviewAlias } from "../../../src/shared/reviews/reviewAliases";
 import type { LocalSnapshot } from "../../../src/shared/workingCopies/workingCopies";
-import type { ReviewThread } from "../../../src/shared/discussions/discussion";
-import type { AgentSession } from "../../../src/shared/agentSession";
+import type { ReviewThread } from "../../../src/shared/reviews/reviewThreads";
+import type { AgentSession } from "../../../src/shared/agentSessions/agentSessions";
 
 describe("agentSessions", () => {
   let storage: Storage;

@@ -1,7 +1,7 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { FileDiff } from "@pierre/diffs/react";
 import type { FileDiffMetadata, FileDiffOptions } from "@pierre/diffs";
-import type { ReviewLine } from "../../shared/discussions/discussion";
+import type { ReviewLine } from "../../shared/reviews/reviewThreads";
 import { useResource, resourceLabel } from "../resources/resource";
 import { useActivity } from "../resources/activity";
 import { activityKeys } from "../resources/activityKeys";
@@ -13,7 +13,7 @@ import {
   groupHunkHistory,
   type HunkHistory,
   type HunkHistoryGroup,
-} from "../../shared/progress/hunkHistory";
+} from "../../shared/reviews/logicalHunkObservations";
 import { renderHunkTexts } from "../../shared/diffs/hunkText";
 import { diffHighlightOptions } from "../../shared/preferences";
 import { findDiffLine } from "./diffViewport";

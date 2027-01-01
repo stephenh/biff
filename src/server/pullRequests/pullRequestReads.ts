@@ -5,7 +5,7 @@ import type {
   RefreshState,
   StackPosition,
 } from "../../shared/pullRequests/pullRequests";
-import type { Conversation } from "../../shared/discussions/githubComments";
+import type { Conversation } from "../../shared/reviews/githubComments";
 import type { Storage } from "../database/storage";
 import { readConversation } from "./conversation";
 import { queryPullRequestRow, queryPullRequestStatus } from "../stores/prStore";

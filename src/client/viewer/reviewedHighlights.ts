@@ -1,6 +1,6 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { matchesHunk, type RenderedHunk } from "../../shared/diffs/hunkIdentity";
-import type { SinceReview } from "../../shared/progress/sinceReview";
+import type { SinceReview } from "../../shared/reviews/sinceReview";
 import { lineLocation } from "../navigation/navigation";
 import { rowLineIndex } from "./diffViewport";
 

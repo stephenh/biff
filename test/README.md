@@ -10,7 +10,7 @@ Tests are grouped by what is real in them. Put a new test in the first directory
 
 `bun test` runs `unit/` and `e2e/`. CI runs `browser/` in four Playwright shards.
 
-Inside `unit/` and `browser/`, a test lives in the folder of the feature whose behavior it asserts. The folders use the same names as `src/`, such as `unit/inbox/` or `browser/discussions/`. Shared code sits beside them:
+Inside `unit/` and `browser/`, a test lives in the folder of the feature whose behavior it asserts. The folders use the same names as `src/`, such as `unit/inbox/` or `browser/reviews/`. Shared code sits beside them:
 
 - `support/`: helpers for `bun test`, such as `testServices`, `MemoryStorage`, `apiClient` and the preload `setup.ts`
 - `fakes/`: `FakeGitHub` and `FakeWorkingCopyProvider`, stateful stand-ins for GitHub and for jj or Git working copies

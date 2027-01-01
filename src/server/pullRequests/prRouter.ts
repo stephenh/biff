@@ -1,7 +1,7 @@
 import { type } from "arktype";
 import { newCommits, openDiff, sinceReview } from "./prDiff";
-import { prCommentRouter } from "../discussions/prCommentRouter";
-import { pendingReviewRouter } from "../discussions/pendingReviewRouter";
+import { prCommentRouter } from "./prCommentRouter";
+import { pendingReviewRouter } from "../reviews/pendingReviewRouter";
 import { prFileRouter } from "./prFileRouter";
 import { procedure, router } from "../trpc/init";
 import { CommitSha } from "../trpc/schemas";
@@ -15,8 +15,8 @@ import type {
   PullRequestStatus,
   StackPosition,
 } from "../../shared/pullRequests/pullRequests";
-import type { Conversation } from "../../shared/discussions/githubComments";
-import type { SinceReview } from "../../shared/progress/sinceReview";
+import type { Conversation } from "../../shared/reviews/githubComments";
+import type { SinceReview } from "../../shared/reviews/sinceReview";
 
 /**
  * A PR whose saved data the browser polls.

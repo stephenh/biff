@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import type { AgentSession } from "../shared/agentSession";
+import type { AgentSession } from "../shared/agentSessions/agentSessions";
 import { runCommand } from "../server/daemon/commands";
 import { type DaemonHealth, daemonOrigin } from "../server/daemon/daemonConfig";
 import { agentBrowserOrigin, biffClient } from "./client";
-import { openCodePrefix } from "../shared/agentSession";
+import { openCodePrefix } from "../shared/agentSessions/agentSessions";
 import { githubPullRequest, reviewAlias } from "../shared/reviews/reviewAliases";
 
 /**

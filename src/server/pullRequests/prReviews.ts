@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { GitHubComment } from "../../shared/discussions/githubComments";
+import type { GitHubComment } from "../../shared/reviews/githubComments";
 import { withoutPublicationMarker } from "../github/publicationMarkers";
 import {
   queryReviewChangedSince,

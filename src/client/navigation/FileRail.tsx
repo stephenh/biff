@@ -2,7 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { FileEntry } from "./fileOrder";
 import { FileChangeTag } from "../viewer/FileChangeTag";
-import { UnreadThreadBadge } from "../discussions/UnreadThreadBadge";
+import { UnreadThreadBadge } from "../reviews/UnreadThreadBadge";
 
 interface Props {
   entries: FileEntry<Pick<FileDiffMetadata, "name" | "type">>[];

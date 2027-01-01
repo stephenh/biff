@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Inbox } from "../../../src/server/inbox/inbox";
 import { PullRequestSync } from "../../../src/server/pullRequests/pullRequestSync";
 import { Storage } from "../../../src/server/database/storage";
-import { followUpHunk } from "../../../src/server/progress/followUps";
+import { followUpHunk } from "../../../src/server/reviews/followUps";
 import { inboxMatches, type InboxPR } from "../../../src/shared/inbox/inbox";
 import type { PullRequestSummary } from "../../../src/shared/pullRequests/pullRequests";
 import {

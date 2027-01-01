@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
-import type { Conversation, GitHubComment } from "../../shared/discussions/githubComments";
-import type { PendingComment } from "../../shared/discussions/pendingReview";
+import type { Conversation, GitHubComment } from "../../shared/reviews/githubComments";
+import type { PendingComment } from "../../shared/reviews/pendingReviews";
 import { updateReviewPr, queryReviewByAlias } from "../stores/reviewStore";
 import {
   matchesSubmittedText,
@@ -10,10 +10,10 @@ import {
 } from "../github/publicationMarkers";
 import { threadResolution, type GitHubClient, type GitHubThread } from "../github/githubClient";
 import type { Storage } from "../database/storage";
-import type { ThreadSync } from "../discussions/threadSync";
-import { notifyDiscussion } from "../discussions/discussionThreads";
-import { clearPublishedComments } from "../discussions/pendingReviews";
-import { invalidateSinceReview } from "../progress/sinceReview";
+import type { ThreadSync } from "../reviews/threadAttachments";
+import { notifyDiscussion } from "../reviews/reviewThreads";
+import { clearPublishedComments } from "../reviews/pendingReviews";
+import { invalidateSinceReview } from "../reviews/sinceReview";
 import { findOrCreateReview, insertReviewIfMissing, newReviewId } from "../reviews/reviews";
 import { prAlias } from "../../shared/reviews/reviewAliases";
 import {

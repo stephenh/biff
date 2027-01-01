@@ -2,8 +2,8 @@ import { reviewIdFor } from "../../support/reviewIds";
 import {
   markCommentsRead,
   commentReadsByAlias,
-} from "../../../src/server/discussions/commentReads";
-import { followUpHunk } from "../../../src/server/progress/followUps";
+} from "../../../src/server/reviews/reviewCommentReads";
+import { followUpHunk } from "../../../src/server/reviews/followUps";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import { Inbox } from "../../../src/server/inbox/inbox";
 import { saveCommentReceipt } from "../../../src/server/pullRequests/conversationImport";
 import { Storage } from "../../../src/server/database/storage";
 import { inboxMatches, type PullRequestRead } from "../../../src/shared/inbox/inbox";
-import type { Conversation } from "../../../src/shared/discussions/githubComments";
+import type { Conversation } from "../../../src/shared/reviews/githubComments";
 import type { PullRequestSummary } from "../../../src/shared/pullRequests/pullRequests";
 import type { TrackedPullRequest } from "../../../src/shared/inbox/inbox";
 import { createApi } from "../../../src/server/daemon/api";

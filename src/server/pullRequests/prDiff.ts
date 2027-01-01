@@ -4,15 +4,15 @@ import {
   waitForReviewState,
   type ReconciliationReporter,
 } from "../reviews/reconciliationJobs";
-import { beginHunkGeneration } from "../progress/hunkGenerations";
-import { recordPrHunks } from "../progress/recordPrHunks";
+import { beginHunkGeneration } from "../reviews/hunkGenerations";
+import { recordPrHunks } from "../reviews/reconciliation";
 import { queryReviewByAlias } from "../stores/reviewStore";
 import { recordPullRequest } from "../reviews/reviews";
 import type { Services } from "../daemon/services";
-import { readSinceReview } from "../progress/sinceReview";
+import { readSinceReview } from "../reviews/sinceReview";
 import type { PullRequestDiff } from "../../shared/pullRequests/pullRequests";
 import type { PullRequestRef, ReviewId } from "../../shared/reviews/reviews";
-import type { SinceReview } from "../../shared/progress/sinceReview";
+import type { SinceReview } from "../../shared/reviews/sinceReview";
 import { reviewAlias } from "../../shared/reviews/reviewAliases";
 
 /**

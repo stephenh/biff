@@ -3,7 +3,7 @@ import type { Storage } from "../database/storage";
 import type { PullRequestStatus } from "../../shared/pullRequests/pullRequests";
 import type { InboxPR } from "../../shared/inbox/inbox";
 import { queryReviewByAlias, queryReconciledCursors } from "../stores/reviewStore";
-import { invalidateSinceReview } from "../progress/sinceReview";
+import { invalidateSinceReview } from "../reviews/sinceReview";
 import { queryLatestCompletedReview, queryReviewGitHubId } from "../stores/prReviewStore";
 import {
   queryAttention,

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { ReviewRef } from "../../shared/reviews/reviews";
-import type { SinceReview } from "../../shared/progress/sinceReview";
+import type { SinceReview } from "../../shared/reviews/sinceReview";
 import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { resourceLabel, useResource } from "../resources/resource";
 import { trpc } from "../resources/trpc";

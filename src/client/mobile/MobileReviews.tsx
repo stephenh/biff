@@ -7,9 +7,9 @@ import {
   BiffThreadComposer,
   type LocalDiscussion,
   useLocalDiscussion,
-} from "../discussions/LocalDiscussion";
+} from "../reviews/LocalDiscussion";
 import { ReloadButton } from "../ui/ReloadButton";
-import { usePullRequestDiscussion } from "../discussions/usePullRequestDiscussion";
+import { usePullRequestDiscussion } from "../reviews/usePullRequestDiscussion";
 import { pullRequestSources, usePullRequestDiff } from "../pullRequests/usePullRequestDiff";
 import { PullRequestUpdateNotice } from "../pullRequests/PullRequestUpdateNotice";
 import { ActivityIndicator } from "../resources/ActivityIndicator";

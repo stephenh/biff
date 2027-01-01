@@ -13,12 +13,12 @@ import { useResource, resourceLabel } from "../resources/resource";
 import { trpc } from "../resources/trpc";
 import { Viewer } from "../viewer/Viewer";
 import { PullRequestOverview } from "./PullRequestOverview";
-import { PullRequestComments } from "../discussions/PullRequestComments";
-import type { CommentSelection } from "../discussions/lineComments";
+import { PullRequestComments } from "../reviews/PullRequestComments";
+import type { CommentSelection } from "../reviews/lineComments";
 import { LinkedLocalReview } from "../workingCopies/LocalReviewOptions";
 import { useDocumentTitle, useMediaQuery } from "../ui/reactHooks";
-import { LocalDiscussionPanel, BiffThreadComposer } from "../discussions/LocalDiscussion";
-import { ActiveTime } from "../progress/ActiveTime";
+import { LocalDiscussionPanel, BiffThreadComposer } from "../reviews/LocalDiscussion";
+import { ActiveTime } from "../reviews/ActiveTime";
 import { backgroundWrite } from "../resources/backgroundWrite";
 import { activityKeys } from "../resources/activityKeys";
 import { PullRequestStack } from "./PullRequestStack";
@@ -26,7 +26,7 @@ import { PullRequestUpdateNotice } from "./PullRequestUpdateNotice";
 import { PullRequestStatusIndicators } from "./PullRequestStatusIndicators";
 import type { CodeLocation } from "../navigation/navigation";
 import { ReviewPage } from "../app/ReviewPage";
-import { usePullRequestDiscussion } from "../discussions/usePullRequestDiscussion";
+import { usePullRequestDiscussion } from "../reviews/usePullRequestDiscussion";
 import { openOverviewEvent } from "../navigation/useNavigationShortcuts";
 
 /** Both "overview" and "summary" open the overview. Only "summary" focuses the review draft. */

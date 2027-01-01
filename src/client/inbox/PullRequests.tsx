@@ -3,7 +3,7 @@ import { Link, useLocation } from "wouter";
 import type { InboxList, InboxPR, InboxTab } from "../../shared/inbox/inbox";
 import type { PrUserAction } from "../../shared/prs/prUserState";
 import { useInbox } from "./useInbox";
-import { UnreadThreadBadge } from "../discussions/UnreadThreadBadge";
+import { UnreadThreadBadge } from "../reviews/UnreadThreadBadge";
 import { InboxDiscussion } from "./InboxDiscussion";
 import { activityKeys } from "../resources/activityKeys";
 import { inboxFilters, showsArchived, visibleInboxRows } from "./visibleInboxRows";

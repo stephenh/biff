@@ -1,11 +1,11 @@
-import type { Conversation, GitHubComment } from "../../shared/discussions/githubComments";
-import type { PendingComment } from "../../shared/discussions/pendingReview";
+import type { Conversation, GitHubComment } from "../../shared/reviews/githubComments";
+import type { PendingComment } from "../../shared/reviews/pendingReviews";
 import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import type { PullRequestRef } from "../../shared/reviews/reviews";
 import type { Services } from "../daemon/services";
 import type { Storage } from "../database/storage";
-import { editOrDeleteInDiscussion } from "../discussions/discussionActions";
-import { markRead, notifyDiscussion, updateDiscussion } from "../discussions/discussionThreads";
+import { editOrDeleteInDiscussion } from "../reviews/reviewThreadActions";
+import { markRead, notifyDiscussion, updateDiscussion } from "../reviews/reviewThreads";
 import type { CommentKind } from "../github/githubClient";
 import { updateGitHubCommentResolved } from "../stores/reviewMessageStore";
 import { refreshConversation, saveCommentReceipt } from "./conversationImport";

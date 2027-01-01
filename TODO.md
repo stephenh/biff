@@ -12,7 +12,7 @@ Biff has one user. Prefer the simplest design that keeps typed text and review p
 
 ### F4 — Resource loading
 
-- **Today:** `useResource` keeps each component's data, applies `mutate` updates at once, and ignores reads that overlap its own writes. Two components that show the same data load it separately. Comment-read receipts come only from the PR conversation or local discussion that carries them; `useCommentReads` adds the keys it is saving, so two components showing one PR agree only after the conversation's next poll.
+- **Today:** `useResource` keeps each component's data, applies `mutate` updates at once, and ignores reads that overlap its own writes. Two components that show the same data load it separately. Comment-read receipts come only from the PR conversation or local discussion that carries them; `useReviewCommentReads` adds the keys it is saving, so two components showing one PR agree only after the conversation's next poll.
 - **Goal:** only fix what causes visible problems. Don't build a general client cache.
 
 ### F5 — The rest of `Viewer.tsx`

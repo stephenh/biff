@@ -3,7 +3,7 @@ import { Storage } from "../../../src/server/database/storage";
 import { PullRequestSync } from "../../../src/server/pullRequests/pullRequestSync";
 import { readConversation } from "../../../src/server/pullRequests/conversation";
 import { queryPullRequestRow } from "../../../src/server/stores/prStore";
-import type { GitHubComment } from "../../../src/shared/discussions/githubComments";
+import type { GitHubComment } from "../../../src/shared/reviews/githubComments";
 import { FakeGitHub, idleThreadSync, type FakePullRequest } from "../../fakes/FakeGitHub";
 
 describe("pullRequestSync", () => {

@@ -5,15 +5,15 @@ import type {
   PullRequestStatus,
   PullRequestSummary,
 } from "../../shared/pullRequests/pullRequests";
-import { conversationActivity } from "../../shared/discussions/commentActivity";
+import { conversationActivity } from "../../shared/reviews/commentActivity";
 import { errorMessage } from "../../shared/errors";
 import { prAlias } from "../../shared/reviews/reviewAliases";
 import { forEachLimited } from "../daemon/commands";
 import type { Storage } from "../database/storage";
-import { autoReadComments } from "../discussions/commentReads";
-import { notifyDiscussion } from "../discussions/discussionThreads";
+import { autoReadComments } from "../reviews/reviewCommentReads";
+import { notifyDiscussion } from "../reviews/reviewThreads";
 import { queryGitHubMessageUpdatedAt } from "../stores/reviewMessageStore";
-import type { ThreadSync } from "../discussions/threadSync";
+import type { ThreadSync } from "../reviews/threadAttachments";
 import type { GitHubClient, GitHubThread } from "../github/githubClient";
 import {
   insertUserStateIfMissing,
@@ -25,9 +25,9 @@ import { queryTrackedPrsByCheck, upsertTrackedPr } from "../stores/inboxTrackedP
 import { storeQueuePrs } from "../stores/inboxQueuePrStore";
 import { saveLifecycle, type Lifecycle } from "../inbox/lifecycle";
 import { followLatestReview } from "../inbox/newChanges";
-import { clearAbsentPrFollowUps, reconcileFollowUpThreads } from "../progress/followUps";
-import { beginHunkGeneration } from "../progress/hunkGenerations";
-import { needsFollowUpDiff, parsePatchHunks } from "../progress/logicalHunks";
+import { clearAbsentPrFollowUps, reconcileFollowUpThreads } from "../reviews/followUps";
+import { beginHunkGeneration } from "../reviews/hunkGenerations";
+import { needsFollowUpDiff, parsePatchHunks } from "../reviews/logicalHunks";
 import { findOrCreateReview } from "../reviews/reviews";
 import { queryReviewByAlias } from "../stores/reviewStore";
 import { importConversation, importResolutions } from "./conversationImport";

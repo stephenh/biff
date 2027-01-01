@@ -7,11 +7,8 @@ import {
   recordPullRequest,
   findOrCreateReview,
 } from "../../../src/server/reviews/reviews";
-import {
-  readDiscussion,
-  updateDiscussion,
-} from "../../../src/server/discussions/discussionThreads";
-import type { ReviewThread } from "../../../src/shared/discussions/discussion";
+import { readDiscussion, updateDiscussion } from "../../../src/server/reviews/reviewThreads";
+import type { ReviewThread } from "../../../src/shared/reviews/reviewThreads";
 import { storeLocalSnapshot } from "../../../src/server/reviews/localReviews";
 import { queryReviewMetadata } from "../../../src/server/stores/reviewStore";
 

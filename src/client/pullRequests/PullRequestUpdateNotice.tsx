@@ -1,5 +1,5 @@
 import type { PullRequestRef } from "../../shared/reviews/reviews";
-import type { PendingReview } from "../../shared/discussions/pendingReview";
+import type { PendingReview } from "../../shared/reviews/pendingReviews";
 import type { PullRequest } from "../../shared/pullRequests/pullRequests";
 import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { activities, hasUnsavedWrites, useActivityEntries } from "../resources/activity";

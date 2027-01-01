@@ -1,6 +1,6 @@
 import type { Storage } from "../database/storage";
 import type { TrackedPullRequest } from "../../shared/inbox/inbox";
-import { prFollowUpCount } from "../progress/followUps";
+import { prFollowUpCount } from "../reviews/followUps";
 import { queryPullRequestRow, queryViewerRequestedAt, updateLifecycle } from "../stores/prStore";
 import { insertUserStateIfMissing, updateMissedReview } from "../stores/prUserStateStore";
 import { queryTrackedPr, updateAutoArchived } from "../stores/inboxTrackedPrStore";

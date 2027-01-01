@@ -5,11 +5,11 @@ import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import { useResource, resourceLabel } from "../resources/resource";
 import { OverviewDialog } from "../pullRequests/OverviewDialog";
 import { PullRequestOverview } from "../pullRequests/PullRequestOverview";
-import { PullRequestComments } from "../discussions/PullRequestComments";
-import { usePendingReviewWithActivity } from "../discussions/usePendingReview";
-import { useConversation } from "../discussions/useConversation";
-import { useLocalDiscussion } from "../discussions/LocalDiscussion";
-import { FileComments } from "../discussions/FileComments";
+import { PullRequestComments } from "../reviews/PullRequestComments";
+import { usePendingReviewWithActivity } from "../reviews/usePendingReview";
+import { useConversation } from "../reviews/useConversation";
+import { useLocalDiscussion } from "../reviews/LocalDiscussion";
+import { FileComments } from "../reviews/FileComments";
 import { useLocation } from "wouter";
 import { trpc } from "../resources/trpc";
 

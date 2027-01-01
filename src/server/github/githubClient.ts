@@ -7,8 +7,8 @@ import type {
   PullRequestStatus,
   PullRequestSummary,
 } from "../../shared/pullRequests/pullRequests";
-import type { Conversation, GitHubComment } from "../../shared/discussions/githubComments";
-import type { PendingComment, ReviewSubmission } from "../../shared/discussions/pendingReview";
+import type { Conversation, GitHubComment } from "../../shared/reviews/githubComments";
+import type { PendingComment, ReviewSubmission } from "../../shared/reviews/pendingReviews";
 import type { RunCommand } from "../daemon/commands";
 import { hideWhitespace } from "../../shared/diffs/hideWhitespace";
 import type { InboxTab, PullRequestRead, TrackedPullRequest } from "../../shared/inbox/inbox";

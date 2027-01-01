@@ -1,9 +1,5 @@
-import {
-  notifyDiscussion,
-  readDiscussion,
-  subscribeDiscussion,
-} from "../discussions/discussionThreads";
-import { hunkApprovals } from "../progress/logicalHunks";
+import { notifyDiscussion, readDiscussion, subscribeDiscussion } from "../reviews/reviewThreads";
+import { hunkApprovals } from "../reviews/logicalHunks";
 import { queryReviewByAlias, queryReviewById, queryReviewPr } from "../stores/reviewStore";
 import { identifyPatchHunks, identifyMetadata, matchesHunk } from "../../shared/diffs/hunkIdentity";
 import {
@@ -11,23 +7,27 @@ import {
   importSourceMayHelp,
   type ImportGroup,
 } from "../../shared/diffs/importGroups";
-import { reviewableUnits } from "../../shared/progress/hunkProgress";
+import { reviewableUnits } from "../../shared/reviews/logicalHunks";
 import { forEachLimited } from "../daemon/commands";
 import type { WorkingCopies } from "../workingCopies/workingCopies";
 import { commitReview } from "../reviews/reviews";
 import type { ReviewId } from "../../shared/reviews/reviews";
-import { acceptSnapshot, readSnapshot } from "../reviews/reviewSnapshots";
+import { acceptSnapshot, readSnapshot } from "./reviewSnapshots";
 import { deleteUnreferencedSnapshots } from "../stores/reviewSnapshotStore";
 import type { Storage } from "../database/storage";
 import type { LocalSnapshot } from "../../shared/workingCopies/workingCopies";
-import type { ReviewThread } from "../../shared/discussions/discussion";
+import type { ReviewThread } from "../../shared/reviews/reviewThreads";
 import {
   commentHunks,
   needsSessionMatch,
   sessionThread,
   type CommentHunks,
-} from "../../shared/discussions/commentHunks";
-import { sessionCutoff, type AgentSession, type SessionSummary } from "../../shared/agentSession";
+} from "../../shared/reviews/commentHunks";
+import {
+  sessionCutoff,
+  type AgentSession,
+  type SessionSummary,
+} from "../../shared/agentSessions/agentSessions";
 import { reviewAlias } from "../../shared/reviews/reviewAliases";
 import {
   deleteSessionsBefore,
