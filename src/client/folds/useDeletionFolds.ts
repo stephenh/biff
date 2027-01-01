@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type { ReviewLine } from "../../shared/discussions/discussion";
+import type { ReviewLine } from "../../shared/reviews/reviewThreads";
 import { deletionFolds, revealedDeletions, type FoldedRange } from "./deletionFolds";
 
 /**

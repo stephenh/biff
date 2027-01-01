@@ -7,7 +7,7 @@ import {
   openCodePrefix,
   type AgentSession,
   type SessionSummary,
-} from "../shared/agentSession";
+} from "../shared/agentSessions/agentSessions";
 import { biffClient, isUnreachable } from "../cli/client";
 import { forwardFeedback } from "./feedback";
 

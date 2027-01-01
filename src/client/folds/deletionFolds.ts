@@ -1,5 +1,5 @@
 import type { FileDiffMetadata, FileDiffOptions } from "@pierre/diffs";
-import type { ReviewLine } from "../../shared/discussions/discussion";
+import type { ReviewLine } from "../../shared/reviews/reviewThreads";
 
 export type FoldedRange = ReturnType<
   NonNullable<FileDiffOptions<undefined, undefined>["resolveFoldedRanges"]>

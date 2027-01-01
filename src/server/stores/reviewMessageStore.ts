@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { ReviewMessage } from "../../shared/discussions/discussion";
+import type { ReviewMessage } from "../../shared/reviews/reviewThreads";
 import type { ReviewId } from "../../shared/reviews/reviews";
 
 export interface ReviewMessageRow {
