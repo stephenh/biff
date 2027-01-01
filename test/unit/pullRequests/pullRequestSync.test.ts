@@ -159,7 +159,7 @@ describe("pullRequestSync", () => {
     // When the PR page refreshes the PR
     const heads: (string | undefined)[] = [];
     sync = openSync({
-      refresh: async (_repo, _number, _review, known) => void heads.push(known?.head),
+      refresh: async (_repo, _number, _review, known) => void heads.push(known?.head.sha),
     });
     await sync.refresh("example/repo", 1);
     // Then the threads follow the new head

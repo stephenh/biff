@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { PullRequestRead, TrackedPullRequest } from "../../shared/inbox/inbox";
-import type { PullRequestStatus } from "../../shared/pullRequests/pullRequests";
+import type { PullRequest, PullRequestStatus } from "../../shared/pullRequests/pullRequests";
 import { conversationActivity } from "../../shared/discussions/commentActivity";
 import { errorMessage } from "../../shared/errors";
 import { prAlias } from "../../shared/reviewAlias";
@@ -13,7 +13,7 @@ import type { ThreadSync } from "../discussions/threadSync";
 import type { GitHubClient, GitHubThread } from "../github/githubClient";
 import { insertUserStateIfMissing } from "../inbox/inboxStore";
 import { saveLifecycle, type Lifecycle } from "../inbox/lifecycle";
-import { followLatestReview, needsNewChangesBaseline } from "../inbox/newChanges";
+import { followLatestReview } from "../inbox/newChanges";
 import { clearAbsentPrFollowUps, reconcileFollowUpThreads } from "../progress/followUps";
 import { beginHunkGeneration } from "../progress/hunkGenerations";
 import { needsFollowUpDiff, parsePatchHunks } from "../progress/logicalHunks";
@@ -39,13 +39,13 @@ const listInterval = 120_000;
 /**
  * What GitHub said about a PR just before its details sync.
  *
- * Every field is missing when a page refresh couldn't read the overview. `base` is also missing when an
- * inbox read has no overview.
+ * Every field is missing when a page refresh couldn't read the overview. When an inbox read has no overview,
+ * only `overview` is missing.
  */
 interface SeenPullRequest {
   updatedAt?: string;
   head?: string;
-  base?: string;
+  overview?: PullRequest;
 }
 
 /**
@@ -130,7 +130,7 @@ export class PullRequestSync {
             {
               updatedAt: read.pr.updatedAt,
               head: read.status.head,
-              base: read.overview?.base.sha,
+              overview: read.overview,
             },
             false,
           ),
@@ -219,7 +219,7 @@ export class PullRequestSync {
     );
     if (saved) {
       const pr = overview.status === "fulfilled" ? overview.value : undefined;
-      const seen = { updatedAt: pr?.updated_at, head: pr?.head.sha, base: pr?.base.sha };
+      const seen = { updatedAt: pr?.updated_at, head: pr?.head.sha, overview: pr };
       await this.fetchDetails(repo, number, seen, true);
     }
     for (const result of [overview, status]) if (result.status === "rejected") throw result.reason;
@@ -262,7 +262,7 @@ export class PullRequestSync {
 
     // A failed conversation download must not keep the threads on an old head. `head` is missing when the
     // overview failed; moving threads needs it, so the next refresh moves them.
-    if (seen.head) await this.followHead(repo, number, seen.head, seen.base);
+    if (seen.head) await this.followHead(repo, number, seen.head, seen.overview);
     if (conversation.status === "rejected") throw conversation.reason;
     updateRefreshSuccess(db, alias, this.now());
   }
@@ -344,12 +344,11 @@ export class PullRequestSync {
     repo: string,
     number: number,
     head: string,
-    base: string | undefined,
+    overview: PullRequest | undefined,
   ): Promise<void> {
     const alias = prAlias(repo, number);
     const db = this.storage.db;
-    // Without a base, `ThreadSync` reads the PR's head and base from GitHub itself.
-    await this.threadSync.refresh(repo, number, undefined, base ? { head, base } : undefined);
+    await this.threadSync.refresh(repo, number, undefined, overview);
 
     // A PR without a review in Biff has no follow-ups to refresh.
     const review = queryReviewByAlias(db, alias);
@@ -363,11 +362,6 @@ export class PullRequestSync {
       const hunks = await parsePatchHunks(diff.patch, head);
       await clearAbsentPrFollowUps(this.storage, review.id, hunks, token);
     }
-
-    // Biff follows the reader's review, but has no comparison to measure later pushes against. Record one
-    // now, even when the PR has no line comments.
-    if (needsNewChangesBaseline(db, alias) && queryPullRequestRow(db, alias)?.state === "OPEN")
-      await this.threadSync.refresh(repo, number);
   }
 
   /**

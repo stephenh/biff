@@ -19,6 +19,7 @@ import type { GitHubComment } from "../../../src/shared/discussions/githubCommen
 import type { PendingReview } from "../../../src/shared/discussions/pendingReview";
 import { createApi } from "../../../src/server/daemon/api";
 import { importConversation } from "../../../src/server/pullRequests/conversationImport";
+import { queryReviewMetadata } from "../../../src/server/reviews/reviewStore";
 import { commentHunks } from "../../../src/shared/discussions/commentHunks";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
@@ -88,6 +89,17 @@ describe("reviewThreads", () => {
     }
   }
 
+  /** Count the reads of the PR from now on. */
+  function countPullRequestReads(): { count: number } {
+    const reads = { count: 0 };
+    const read = github.pullRequest.bind(github);
+    github.pullRequest = (...args) => {
+      reads.count++;
+      return read(...args);
+    };
+    return reads;
+  }
+
   /** Set the PR's diff when its head is `head`. */
   function setPatch(head: string, text: string) {
     remote.comparisons[`${base}...${head}`] = text;
@@ -146,6 +158,56 @@ describe("reviewThreads", () => {
         biffAttachment: { line: 41, commitId: second, matched: true },
       },
     ]);
+  });
+
+  test("reads the PR once more to follow a push when the caller already read it", async () => {
+    // Given a saved comment on the first head
+    await threadSync.savePendingReview("example/project", 12, draft());
+    // And a caller that read the PR after a push
+    remote.activity.head = second;
+    const known = await github.pullRequest("example/project", 12);
+    const reads = countPullRequestReads();
+    // When the threads follow that push
+    await threadSync.refresh("example/project", 12, undefined, known);
+    // Then Biff reads the PR once, to check that it didn't move again
+    expect(reads.count).toEqual(1);
+  });
+
+  test("doesn't record an old head when the caller read the PR before a push", async () => {
+    // Given a caller that read the PR before a push
+    const outdated = await github.pullRequest("example/project", 12);
+    remote.activity.head = second;
+    // And Biff already followed that push
+    await threadSync.savePendingReview("example/project", 12, draft());
+    // When the caller refreshes the threads with its older read
+    await threadSync.refresh("example/project", 12, undefined, outdated);
+    // Then the review lists only the new head
+    expect(queryReviewMetadata(storage.db, reviewIdFor(storage, scope)).prHeads).toEqual([second]);
+  });
+
+  test("follows a push that lands while Biff downloads sources to classify the hunks", async () => {
+    // Given a PR that changes an import, so classifying its hunks downloads the file's source
+    remote.changedFiles = 1;
+    for (const [head, line] of [
+      [first, 10],
+      [second, 40],
+    ] as const) {
+      setPatch(head, importPatch(line));
+      remote.files[head] = { "file.ts": 'import { b } from "b";\n' };
+    }
+    const inline = [{ ...comment(), path: "file.ts", line: 10, original_line: 10 }];
+    // And the author pushes during that download
+    const contents = github.contents.bind(github);
+    github.contents = async (...args) => {
+      const answer = await contents(...args);
+      remote.activity.head = second;
+      return answer;
+    };
+    // When Biff attaches a new GitHub thread
+    await importInline(storage, threadSync, inline);
+    const attached = await threadSync.attach("example/project", 12, inline);
+    // Then the thread is on the new head
+    expect(attached).toMatchObject([{ biffAttachment: { commitId: second, line: 40 } }]);
   });
 
   test("a changed edit remains in the review as needing re-anchoring", async () => {
@@ -927,6 +989,11 @@ function comment(): GitHubComment {
 /** Exact text is identical across heads; only its file coordinates change. */
 function patch(line: number): string {
   return `diff --git a/file.txt b/file.txt\n--- a/file.txt\n+++ b/file.txt\n@@ -${line},2 +${line},2 @@\n-old first\n-old second\n+new first\n+new second\n`;
+}
+
+/** A diff whose hunk at `line` changes an import in `file.ts`. */
+function importPatch(line: number): string {
+  return `diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -${line},1 +${line},1 @@\n-import { a } from "a";\n+import { b } from "b";\n`;
 }
 
 /** Import inline comments the way a conversation refresh does, then refresh their attachments. */
