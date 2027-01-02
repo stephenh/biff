@@ -43,6 +43,18 @@ test.describe("Review update notice", () => {
     await expect(page.getByRole("button", { name: "2 new commits", exact: true })).toBeVisible();
   });
 
+  test("opening a saved PR right after a push shows the notice", async ({ page, biff }) => {
+    // Given a PR that Biff just synced
+    await createPullRequest(biff);
+    await syncPullRequest(biff, pr);
+    // And a push that Biff hasn't heard of
+    await push(biff);
+    // When the reader opens the PR
+    await page.goto("/pr/example/repo/1");
+    // Then the page offers the new commit, without waiting for the next check that is due
+    await expect(page.getByRole("button", { name: "1 new commit", exact: true })).toBeVisible();
+  });
+
   test("a push that lands while the page checks for one still shows the notice", async ({
     page,
     biff,

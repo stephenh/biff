@@ -171,6 +171,20 @@ describe("prDiff", () => {
     expect(await hunksOf(diff.patch)).toEqual(await hunksOf(edit("two")));
   });
 
+  test("opening a saved PR checks GitHub for a push, even right after another check", async () => {
+    // Given a PR that the inbox just synced
+    const { caller, github, services } = testContext();
+    const remote = github.open(alias, { head: first, base, changedFiles: 1, patch: edit("one") });
+    await services.inbox.track(pr.repo, pr.number);
+    // And a push that Biff hasn't heard of
+    push(remote, edit("two"));
+    // When the reader opens the PR
+    await caller.pr.openDiff({ pr });
+    await services.prSync.drain();
+    // Then Biff knows the new head
+    expect((await caller.pr.pendingReview({ pr })).currentHead).toBe(second);
+  });
+
   test("a push that only indents a hunk shows the new indentation", async () => {
     // Given a saved PR
     const { caller, github, services } = testContext();

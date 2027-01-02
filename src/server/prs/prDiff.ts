@@ -27,6 +27,8 @@ import { reviewAlias } from "../../shared/reviews/reviewAliases";
  * then they come from GitHub, like the diff of one commit, and a background job saves them for the
  * next open. `reconciliation: true` tells the browser that the job syncs threads and classifies
  * hunks. The reader doesn't wait for it, because it can download the source of many files.
+ *
+ * Opening a saved diff also starts a background check for a newer push.
  */
 export async function openDiff(
   services: Services,
@@ -51,7 +53,13 @@ export async function openDiff(
     diff.pr.state === "closed",
     diff.pr.head.sha,
   );
-  if (saved) forgetFailedReconciliation(services.storage, alias);
+  if (saved) {
+    forgetFailedReconciliation(services.storage, alias);
+    // The author may have pushed since Biff last checked. I.e. the reader reloads the page because an
+    // agent just pushed. So check now, even if the last check was seconds ago. The page then offers
+    // the new commits.
+    void services.prSync.refresh(repo, number);
+  }
   if (!live || live.commit !== "all") return diff;
   // `readSavedDiff` needs the commits too. Save them here, because the job saves only the hunks when
   // the threads are already at this comparison.
