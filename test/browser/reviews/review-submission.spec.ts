@@ -363,7 +363,7 @@ const head = "a".repeat(40);
 /** An earlier head. An old browser copy of the draft names it. */
 const previous = "b".repeat(40);
 
-/** `demo.diff`, whose files are `src/reviews.ts`, `schema/review.graphql` and `settings.json`. */
+/** `demo.diff`, whose files are `src/reviews.ts`, `src/schema/review.graphql` and `src/settings.json`. */
 const demoPatch = readFileSync(new URL("../../fixtures/demo.diff", import.meta.url), "utf8");
 
 /** Maps each review state on GitHub, such as `APPROVED`, back to the reader's event, `APPROVE`. */

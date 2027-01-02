@@ -8,7 +8,20 @@ interface ImportRow {
   keys: string[];
   kind: LineKind;
   changed: boolean;
+  /** Whether `importLines` lists the row, so its whole hunk belongs to imports. */
+  known: boolean;
 }
+
+/** A diff file, with the import lines that Biff's server found when it saved the diff. */
+export type ImportClassifiedFile = FileDiffMetadata & {
+  /**
+   * The changed lines of hunks that only change imports, as `side:line`, such as `RIGHT:4`.
+   *
+   * The server finds them from the file's full source, so the browser doesn't download it. It's
+   * undefined when the server hasn't classified the file yet, and empty when it has no such hunk.
+   */
+  importLines?: ReadonlySet<string>;
+};
 export interface ImportGroup {
   start: number;
   end: number;
@@ -26,9 +39,12 @@ function isTypeScriptFile(name: string): boolean {
   return /\.(?:[cm]?ts|tsx)$/i.test(name);
 }
 
-/** Request complete source only when a changed line could belong to a static import. */
-export function importSourceMayHelp(file: FileDiffMetadata): boolean {
-  if (!file.isPartial || !isTypeScriptFile(file.name)) return false;
+/**
+ * Request complete source only when a changed line could belong to a static import, and the server
+ * hasn't already classified the file.
+ */
+export function importSourceMayHelp(file: ImportClassifiedFile): boolean {
+  if (file.importLines || !file.isPartial || !isTypeScriptFile(file.name)) return false;
   // Pierre marks parsed patches partial even for added/deleted files, whose
   // entire source is already present. Fetching it again only delays the review.
   if (file.type === "new" || file.type === "deleted") return false;
@@ -68,12 +84,20 @@ export function importSourceMayHelp(file: FileDiffMetadata): boolean {
  * row and never overlap. `start` and `end` are inclusive 0-based unified rows.
  */
 export function findImportGroups(
-  file: FileDiffMetadata,
+  file: ImportClassifiedFile,
   contents?: FileDiffLoadedFiles,
 ): ImportGroup[] {
   if (!isTypeScriptFile(file.name)) return [];
   const oldSource = sourceLines(file, "old", contents?.oldFile?.contents);
   const newSource = sourceLines(file, "new", contents?.newFile?.contents);
+  // Without full source, a changed line inside a multiline import, such as `  Foo,`, looks like code.
+  // Trust the server's answer for those lines.
+  const known = contents ? undefined : file.importLines;
+  for (const key of known ?? []) {
+    const [side, line] = key.split(":");
+    const source = side === "LEFT" ? oldSource : newSource;
+    if (source.get(Number(line)) === "code") source.set(Number(line), "import");
+  }
   const groups: ImportGroup[] = [];
   // Rows of the stanza being built; `flush` turns them into a group and clears them.
   let rows: ImportRow[] = [];
@@ -124,6 +148,7 @@ export function findImportGroups(
             keys: [`LEFT:${oldLine++}`, `RIGHT:${newLine++}`],
             kind: oldKind === newKind ? (oldKind ?? "code") : "code",
             changed: false,
+            known: false,
           });
         }
       } else {
@@ -132,6 +157,7 @@ export function findImportGroups(
           append({
             index: index++,
             keys: [`LEFT:${oldLine}`],
+            known: known?.has(`LEFT:${oldLine}`) ?? false,
             kind: oldSource.get(oldLine++) ?? "code",
             changed: true,
           });
@@ -139,6 +165,7 @@ export function findImportGroups(
           append({
             index: index++,
             keys: [`RIGHT:${newLine}`],
+            known: known?.has(`RIGHT:${newLine}`) ?? false,
             kind: newSource.get(newLine++) ?? "code",
             changed: true,
           });
@@ -179,6 +206,7 @@ export function findImportGroups(
       keys: [`LEFT:${oldLine}`, `RIGHT:${newLine}`],
       kind: oldKind === newKind ? (oldKind ?? "code") : "code",
       changed: false,
+      known: false,
     });
   }
 
@@ -198,8 +226,9 @@ export function findImportGroups(
    * and has 1 change.
    */
   function flush() {
-    // `first` is the first import, or -1 when the stanza has only blanks.
-    const first = rows.findIndex((row) => row.kind === "import");
+    // `first` is the first import, or -1 when the stanza has only blanks. Start at a known hunk's own
+    // blank line, because the import above it may be context that looks like code.
+    const first = rows.findIndex((row) => row.kind === "import" || row.known);
     // `last` is the last import, or -1 when there is none.
     let last = rows.length - 1;
     while (last >= 0 && rows[last].kind !== "import") last--;

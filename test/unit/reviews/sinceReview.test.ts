@@ -19,6 +19,7 @@ import { FakeGitHub } from "../../fakes/FakeGitHub";
 import type { PullRequestDiff } from "../../../src/shared/prs/prs";
 import { apiClient } from "../../support/apiClient";
 import { testServices } from "../../support/testServices";
+import { gitHubPatch } from "../../../src/server/github/githubClient";
 
 describe("sinceReview", () => {
   let storage: Storage;
@@ -76,6 +77,7 @@ describe("sinceReview", () => {
     await recordPullRequest(storage, scope, [head], false, head);
     const github = {
       pullRequest: async () => current.pr,
+      comparison: async () => ({ before: "c".repeat(40), blobs: {} }),
       contents: async () => ({
         oldFile: { name: "example.ts", contents: "before" },
         newFile: { name: "example.ts", contents },
@@ -84,10 +86,9 @@ describe("sinceReview", () => {
     await recordPrHunks(
       storage,
       github,
-      github,
       scope,
       "me",
-      current,
+      { ...current, ...gitHubPatch(current.patch) },
       beginHunkGeneration(storage, reviewIdFor(storage, scope), "pr"),
     );
   }
@@ -305,7 +306,7 @@ describe("sinceReview", () => {
       last_review_id: null,
     });
     expect(storage.db.query("SELECT conversation_pr_updated_at FROM prs").get()).toEqual({
-      conversation_pr_updated_at: "2026-11-04",
+      conversation_pr_updated_at: "2026-01-01T00:00:00Z",
     });
     storage.db.run("DROP TRIGGER reject_base");
     const receipt = await api.pr.submitReview.mutate(input);

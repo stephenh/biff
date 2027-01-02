@@ -28,10 +28,10 @@ index 139ac12..ec239df 100644
 +export function findActiveReview(reviews: Review[], activeId: string): Review | undefined {
 +  return reviews.find((review) => review.id === activeId);
  }
-diff --git a/schema/review.graphql b/schema/review.graphql
+diff --git a/src/schema/review.graphql b/src/schema/review.graphql
 index 342ab12..ec239ee 100644
---- a/schema/review.graphql
-+++ b/schema/review.graphql
+--- a/src/schema/review.graphql
++++ b/src/schema/review.graphql
 @@ -1,14 +1,19 @@
  type Review {
    id: ID!
@@ -56,10 +56,10 @@ index 342ab12..ec239ee 100644
 +  CHANGES_REQUESTED
 +  ARCHIVED
  }
-diff --git a/settings.json b/settings.json
+diff --git a/src/settings.json b/src/settings.json
 index abc1234..def5678 100644
---- a/settings.json
-+++ b/settings.json
+--- a/src/settings.json
++++ b/src/settings.json
 @@ -1,10 +1,14 @@
  {
    "viewer": {

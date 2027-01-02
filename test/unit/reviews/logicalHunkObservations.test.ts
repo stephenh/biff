@@ -19,6 +19,7 @@ import { captureHunkTexts, renderHunkTexts } from "../../../src/shared/diffs/hun
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { createCaller } from "../../../src/server/trpc/router";
 import { testServices } from "../../support/testServices";
+import { gitHubPatch } from "../../../src/server/github/githubClient";
 
 describe("logicalHunkObservations", () => {
   let storage: Storage;
@@ -72,6 +73,7 @@ describe("logicalHunkObservations", () => {
     await recordPullRequest(storage, reviewScope, [sha], false, sha);
     const github = {
       pullRequest: async () => review.pr,
+      comparison: async () => ({ before: "c".repeat(40), blobs: {} }),
       contents: async () => ({
         oldFile: { name: "example.ts", contents: "before\n" },
         newFile: { name: "example.ts", contents: content + "\n" },
@@ -80,10 +82,9 @@ describe("logicalHunkObservations", () => {
     return recordPrHunks(
       storage,
       github,
-      github,
       reviewScope,
       "me",
-      review,
+      { ...review, ...gitHubPatch(review.patch) },
       beginHunkGeneration(storage, reviewIdFor(storage, reviewScope), "pr"),
     );
   }

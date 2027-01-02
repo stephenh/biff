@@ -248,7 +248,7 @@ test.describe("Shell navigation on a touch screen", () => {
   });
 });
 
-/** The demo diff's three files: `src/reviews.ts`, `schema/review.graphql` and `settings.json`. */
+/** The demo diff's three files: `src/reviews.ts`, `src/schema/review.graphql` and `src/settings.json`. */
 const demoFiles = filesFromPatch(
   readFileSync(new URL("../../fixtures/demo.diff", import.meta.url), "utf8"),
 );

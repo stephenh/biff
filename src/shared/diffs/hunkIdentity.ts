@@ -46,7 +46,8 @@ export function isImportOnly(hunk: RenderedHunk, groups: ImportGroup[]): boolean
 }
 
 /**
- * Parse a patch and identify its review units: text hunks and metadata units, with each unit's text.
+ * Parse a patch and identify its review units: text hunks and metadata units, with each unit's text
+ * and the unchanged lines around it.
  *
  * `files` are the patch's files after `splitSemanticChanges`, in patch order; a hunk's `fileIndex`
  * points into them. `head` is the commit that metadata units, such as a binary change, belong to.
@@ -55,7 +56,7 @@ export function isImportOnly(hunk: RenderedHunk, groups: ImportGroup[]): boolean
 export async function identifyPatchUnits(patch: string, head: string) {
   const { files, hunks } = await identifyPatchHunks(patch);
   const metadata = await identifyMetadata(files, head);
-  return { files, hunks, metadata, texts: captureHunkTexts(files, hunks, metadata) };
+  return { files, hunks, metadata, texts: captureHunkTexts(files, hunks, metadata, Infinity) };
 }
 
 /** Identify text hunks in patch order without copying their contents into history records. */

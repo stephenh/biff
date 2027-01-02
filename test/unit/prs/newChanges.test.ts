@@ -19,6 +19,7 @@ import { followUpHunk } from "../../../src/server/reviews/followUps";
 import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import { parsePatch } from "../../../src/client/viewer/patches";
 import { openInbox } from "../../support/openInbox";
+import { gitHubPatch } from "../../../src/server/github/githubClient";
 
 describe("newChanges", () => {
   let storage: Storage;
@@ -102,6 +103,7 @@ describe("newChanges", () => {
     );
     const remote = {
       pullRequest: async () => current.pr,
+      comparison: async () => ({ before: "c".repeat(40), blobs: {} }),
       contents: async () => ({
         oldFile: { name: "example.ts", contents: "before" },
         newFile: { name: "example.ts", contents: "after" },
@@ -110,10 +112,9 @@ describe("newChanges", () => {
     await recordPrHunks(
       storage,
       remote,
-      remote,
       id,
       "me",
-      current,
+      { ...current, ...gitHubPatch(current.patch) },
       beginHunkGeneration(storage, reviewIdFor(storage, id), "pr"),
     );
   }

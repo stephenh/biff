@@ -442,7 +442,14 @@ describe("managedWorkingCopies", () => {
     const remote = github.open("example/project/12", { head, base });
     const overview = await github.pullRequest(pr.repo, pr.number);
     const held = Promise.withResolvers<typeof overview>();
-    github.pullRequest = () => held.promise;
+    const pullRequest = github.pullRequest.bind(github);
+    let waiting = false;
+    github.pullRequest = (...args) => {
+      // Hold only the question's read, so the inbox can still sync the PR.
+      if (waiting) return pullRequest(...args);
+      waiting = true;
+      return held.promise;
+    };
     const answer = answerQuestion(questionAt(base, head, 1, "first"), services, async (path) => ({
       body: await readFile(join(path, "example.ts"), "utf8"),
     }));

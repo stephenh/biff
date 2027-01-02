@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { syncInbox } from "../support/inbox";
 import { failRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
+import { syncPullRequest } from "../support/pullRequests";
 
 test.describe("send to agent", () => {
   test.use({ viewport: { width: 1600, height: 1100 }, reducedMotion: "reduce" });
@@ -268,15 +269,16 @@ async function reply(biff: Biff, session: string, body: string): Promise<void> {
   });
 }
 
-/** Push a commit that adds a line above the PR's changed line. */
+/** Push a commit that adds a line above the PR's changed line, and have Biff sync it. */
 async function pushLineAbove(biff: Biff): Promise<void> {
   await biff.fakes.pushes.create.mutate({
     alias,
     files: { [path]: { before: "const old = 1;\n", after: "// Sizes\nconst size = 1;\n" } },
   });
+  await syncPullRequest(biff, { repo: "example/project", number: 12 });
 }
 
-/** Return to the tab, which makes it check for a push, and wait for its "PR update" notice. */
+/** Return to the tab, which makes it check for a synced push, and wait for its "PR update" notice. */
 async function showUpdate(page: Page): Promise<void> {
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await page.getByRole("status", { name: "PR update", exact: true }).waitFor();

@@ -61,8 +61,9 @@ export class PullRequestReads {
     const updatedAt =
       resource === "overview" || sameViewer ? row?.[`${resource}_refreshed_at_ms`] : undefined;
     let data: Snapshot | undefined;
+    // The page polls this, and a PR can have hundreds of commits, so leave them to `pr.openDiff`.
     if (resource === "overview" && row?.overview_json)
-      data = JSON.parse(row.overview_json) as PullRequest;
+      data = { ...(JSON.parse(row.overview_json) as PullRequest), savedCommits: undefined };
     if (resource === "status" && sameViewer) {
       const status = queryPullRequestStatus(this.storage.db, row, viewer);
       if (status)

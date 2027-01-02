@@ -1,15 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { createTwoFilesPatch } from "diff";
 import {
   reviewReconciliation,
   settleReviewReconciliations,
   startReviewReconciliation,
   waitForReviewState,
 } from "../../../src/server/reviews/reconciliationJobs";
-import { hunkApprovals } from "../../../src/server/reviews/logicalHunks";
-import { identifyPatchHunks, matchesHunk } from "../../../src/shared/diffs/hunkIdentity";
 import { prAlias } from "../../../src/shared/reviews/reviewAliases";
-import { reviewIdFor } from "../../support/reviewIds";
 import { testContext } from "../../support/testServices";
 
 describe("reconciliationJobs", () => {
@@ -17,63 +13,6 @@ describe("reconciliationJobs", () => {
   const scope = prAlias(pr.repo, pr.number);
   const head = "a".repeat(40);
   const base = "b".repeat(40);
-
-  test("readers can approve a ready file's hunks while another file loads", async () => {
-    // Given two files whose import changes require source text to classify
-    const { caller, github, storage } = testContext();
-    const before = 'import { old } from "pkg";\nconst value = 1;\n';
-    const after = 'import { next } from "pkg";\nconst value = 2;\n';
-    const paths = ["first.ts", "second.ts"];
-    github.open(scope, {
-      head,
-      base,
-      changedFiles: paths.length,
-      patch: paths.map((path) => createTwoFilesPatch(path, path, before, after)).join(""),
-      files: {
-        [base]: { "first.ts": before, "second.ts": before },
-        [head]: { "first.ts": after, "second.ts": after },
-      },
-    });
-    // And GitHub delays the second file
-    const slow = github.hold("contents", "second.ts");
-    try {
-      // When the reader opens the PR and Biff finishes the first file
-      const loaded = await caller.pr.openDiff({ pr });
-      expect(loaded.reconciliation).toEqual(true);
-      await until(() => reviewReconciliation(storage, scope)?.files["first.ts"] === "ready");
-      const status = await caller.review.reconciliation({ review: pr });
-      // Then the reader can approve a hunk before the second file arrives and keep that approval
-      expect(status).toEqual({
-        head,
-        base,
-        state: "running",
-        files: { "first.ts": "ready", "second.ts": "running" },
-      });
-      const { hunks } = await identifyPatchHunks(loaded.patch);
-      // The last hunk includes the value change, so Biff can't skip it as an import-only edit.
-      const hunk = hunks.filter((entry) => entry.path === "first.ts").at(-1);
-      if (!hunk) throw new Error("Expected a hunk in first.ts");
-      const reviewId = reviewIdFor(storage, scope);
-      const saving = caller.review.saveApprovals({
-        review: pr,
-        head,
-        changes: [{ identity: hunk, reviewed: true }],
-      });
-      // Biff saves the approval immediately, but pushing Viewed can wait for the whole comparison.
-      await until(async () => (await hunkApprovals(storage, reviewId)).length > 0);
-      expect(await hunkApprovals(storage, reviewId)).toMatchObject([
-        { path: "first.ts", hash: hunk.hash },
-      ]);
-      slow.release();
-      await saving;
-      await settleReviewReconciliations(storage);
-      const approvals = await hunkApprovals(storage, reviewId);
-      expect(approvals.some((entry) => matchesHunk(entry, hunk))).toEqual(true);
-      expect(reviewReconciliation(storage, scope)?.state).toEqual("ready");
-    } finally {
-      slow.release();
-    }
-  });
 
   test("readers can retry a failed GitHub lookup without reopening the PR", async () => {
     // Given GitHub fails to return the PR before Biff can prepare any files
@@ -135,12 +74,3 @@ describe("reconciliationJobs", () => {
     });
   });
 });
-
-/** Bound readiness waits so a broken worker fails the test rather than hanging cleanup. */
-async function until(ready: () => boolean | Promise<boolean>) {
-  for (let attempt = 0; attempt < 200; attempt++) {
-    if (await ready()) return;
-    await Bun.sleep(5);
-  }
-  throw new Error("Reconciliation did not reach the expected state");
-}

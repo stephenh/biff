@@ -262,6 +262,44 @@ test.describe("Review search", () => {
     // Then added lines show a plus and the removed line shows a minus
     await expect(page.locator(".search-line-number")).toHaveText(["+1", "−1", "+1"]);
   });
+
+  test("lists at most 500 matching lines", async ({ page, biff }) => {
+    // Given four new files that each have 150 matching lines
+    await openNewFiles(page, biff, ["a.ts", "b.ts", "c.ts", "d.ts"], 150);
+    // When the reader searches for the text on those lines
+    await page.keyboard.press("Control+f");
+    await page.getByRole("textbox", { name: "Search files and symbols" }).fill("item");
+    // Then the last file lists only the remaining 50 lines
+    await expect(
+      page.locator(".search-results details").last().locator(".search-result"),
+    ).toHaveCount(50);
+  });
+
+  test("the summary counts unlisted matching lines too", async ({ page, biff }) => {
+    // Given four new files that each have 150 matching lines
+    await openNewFiles(page, biff, ["a.ts", "b.ts", "c.ts", "d.ts"], 150);
+    // When the reader searches for the text on those lines
+    await page.keyboard.press("Control+f");
+    await page.getByRole("textbox", { name: "Search files and symbols" }).fill("item");
+    // Then the summary counts all 600 lines
+    await expect(page.locator(".search-summary").first()).toHaveText(
+      "600 matching lines in 4 files",
+    );
+  });
+
+  test("lists a loaded file's matches while another file still loads", async ({ page, biff }) => {
+    // Given a review whose first file never finishes loading
+    await page.route("**/api/trpc/workingCopies.contents*", async (route) => {
+      if (route.request().postData()?.includes("first.ts")) return;
+      await route.continue();
+    });
+    await openReview(page, biff);
+    // When the reader searches for a line outside the second file's diff
+    await page.keyboard.press("Control+f");
+    await page.getByRole("textbox", { name: "Search files and symbols" }).fill("hiddenSymbol");
+    // Then the search lists it
+    await expect(page.locator(".search-result")).toHaveCount(1);
+  });
 });
 
 /**
@@ -285,5 +323,23 @@ async function openReview(page: Page, biff: Biff): Promise<void> {
   });
   await page.goto("/workspaces/fixture");
   // The SPA installs review shortcuts after loading the review, not when the document first loads.
+  await page.locator("[data-biff-focused]").waitFor();
+}
+
+/** Open a working copy that adds each of `paths`, with `count` lines such as `const item1 = 1;`. */
+async function openNewFiles(page: Page, biff: Biff, paths: string[], count: number): Promise<void> {
+  const lines = Array.from({ length: count }, (_, index) => `const item${index} = ${index};\n`);
+  await biff.fakes.workingCopies.create.mutate({
+    id: "fixture",
+    description: "Search fixture",
+    files: Object.fromEntries(paths.map((path) => [path, { before: "", after: lines.join("") }])),
+    patch: paths
+      .map(
+        (path) =>
+          `diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1,${count} @@\n${lines.map((line) => `+${line}`).join("")}`,
+      )
+      .join(""),
+  });
+  await page.goto("/workspaces/fixture");
   await page.locator("[data-biff-focused]").waitFor();
 }

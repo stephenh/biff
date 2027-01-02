@@ -105,7 +105,7 @@ import { ProgressRing } from "../ui/ProgressRing";
 import { FileComments } from "../reviews/FileComments";
 import { fileRouteNames } from "../navigation/fileRoute";
 import { useDiffEditing, type DiffEditingProps } from "./useDiffEditing";
-import { canEditDiff } from "./fullSourceDiff";
+import { canEditDiff, canLoadDiffSource, fullSourceDiff } from "./fullSourceDiff";
 import { DiffPanes } from "./DiffPanes";
 import { FrozenDiff, type FrozenLocation } from "./FrozenDiff";
 import { useDiffVirtualizer } from "./useDiffVirtualizer";
@@ -141,6 +141,8 @@ export interface ViewerProps extends DiffEditingProps {
   comparisonBase?: string;
   reviewStateReady?: boolean;
   patch: string;
+  /** The patch's import lines, when the server already classified them; see `PullRequestDiff.importLines`. */
+  importLines?: Record<string, string[]>;
   focus?: CodeLocation & { request: number };
   loadDiffFiles?: FileDiffContentsLoader;
   /** The review's comment threads; one commit of a PR shows none. */
@@ -181,7 +183,7 @@ export interface ViewerComments {
 export function Viewer(props: ViewerProps): JSX.Element {
   const reviewProgressTarget = useContext(ReviewProgressTarget);
   const alias = props.review && reviewAlias(props.review);
-  const [entries] = useState(() => orderCompanionFiles(parsePatch(props.patch)));
+  const [entries] = useState(() => orderCompanionFiles(parsePatch(props.patch, props.importLines)));
   const files = useMemo(() => entries.map((entry) => entry.file), [entries]);
   const routeNames = useMemo(() => fileRouteNames(files), [files]);
   const [opening] = useState(() => readReviewOpening(files, routeNames));
@@ -1378,11 +1380,34 @@ export function Viewer(props: ViewerProps): JSX.Element {
     const diff = activeDiff.current.name === file.name ? activeDiff.current : file;
     const row = root.querySelector<HTMLElement>("[data-biff-focused]");
     const location = row && lineLocation(diff, rowLineIndex(row));
-    const initialBody = location && rephraseFromLine(diff, location, scope);
+    let omitted = false;
+    const initialBody =
+      location && rephraseFromLine(diff, location, scope, () => void (omitted = true));
     if (!row || !location || !initialBody) return;
     event.preventDefault();
     if (event.repeat) return;
-    comments?.onOpen?.({ line: location, anchor: prepareCommentAnchor(row), initialBody });
+    if (omitted && props.loadDiffFiles && canLoadDiffSource(file))
+      void rephraseFromSource(location, scope, initialBody);
+    else comments?.onOpen?.({ line: location, anchor: prepareCommentAnchor(row), initialBody });
+  }
+
+  /**
+   * Load the file's source, then rephrase a comment that continues outside the hunk.
+   *
+   * If the load fails, it uses `partial`, the part of the comment inside the hunk. It opens nothing if
+   * the reader moved on during the load.
+   */
+  async function rephraseFromSource(location: ReviewLine, scope: RephraseScope, partial: string) {
+    const version = latestNav.current.seq;
+    const contents = await sources.fetchSource(file).catch(() => undefined);
+    const row = diffRoot()?.querySelector<HTMLElement>("[data-biff-focused]");
+    if (!row || version !== latestNav.current.seq) return;
+    const initialBody = rephraseFromLine(fullSourceDiff(file, contents), location, scope);
+    comments?.onOpen?.({
+      line: location,
+      anchor: prepareCommentAnchor(row),
+      initialBody: initialBody ?? partial,
+    });
   }
 
   /** Jump to the previous or next file, staying put at either end. */

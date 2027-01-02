@@ -8,7 +8,12 @@ interface Job {
   done: Promise<void>;
 }
 export interface ReconciliationReporter {
-  sharedReady(): void;
+  /**
+   * Say that the threads have moved, so reads that wait for `waitForReviewState` can answer.
+   *
+   * The promise resolves once the replaced job ends. Classify hunks only after that.
+   */
+  sharedReady(): Promise<void>;
   running(path: string): void;
   ready(path: string): void;
 }
@@ -17,8 +22,9 @@ const jobs = perStorage(() => new Map<string, Job>());
 /**
  * Start the reconciliation job for a review's comparison, or return the one already running for it.
  *
- * A job for a new head or base replaces the old one, but starts only after the old one ends. So old
- * work can't finish over the new comparison's results.
+ * A job for a new head or base replaces the old one. It moves the threads at once, because the reader
+ * waits for that. It classifies the hunks only after the old job ends, so old work can't overwrite
+ * the new comparison's results; see `sharedReady`.
  */
 export function startReviewReconciliation(
   storage: Storage,
@@ -78,6 +84,15 @@ export async function waitForReviewComparison(storage: Storage, alias: string): 
     throw new Error(job.status.error ?? "Could not prepare the review comparison");
 }
 
+/**
+ * Forget the alias's last job if it failed. Call this once a later sync has saved the diff.
+ *
+ * Otherwise `waitForReviewState` would keep throwing that job's error.
+ */
+export function forgetFailedReconciliation(storage: Storage, alias: string): void {
+  if (reviewReconciliation(storage, alias)?.state === "failed") jobs(storage).delete(alias);
+}
+
 /** Wait for every job to end, failed ones included, so the database can close. */
 export async function settleReviewReconciliations(storage: Storage): Promise<void> {
   await Promise.all([...jobs(storage).values()].map((job) => job.done));
@@ -102,18 +117,25 @@ export function retryReviewReconciliation(
         ]),
       ),
     };
-    run(job);
+    run(job, job.done);
   }
   return job?.status;
 }
 
-/** Run a job after `previous` ends, and record its progress and any failure in its status. */
+/**
+ * Run a job, and record its progress and any failure in its status.
+ *
+ * `previous` resolves when the replaced job ends or, on Retry, when this job's failed run ends.
+ */
 function run(job: Job, previous?: Promise<void>) {
   void job.shared.promise.catch(() => {});
-  job.done = Promise.resolve(previous).then(async () => {
+  job.done = Promise.resolve().then(async () => {
     try {
       await job.work({
-        sharedReady: () => job.shared.resolve(),
+        sharedReady: async () => {
+          job.shared.resolve();
+          await previous;
+        },
         running: (path) => {
           if (job.status.files[path] !== "ready") job.status.files[path] = "running";
         },
@@ -131,6 +153,10 @@ function run(job: Job, previous?: Promise<void>) {
       for (const path of Object.keys(job.status.files))
         if (job.status.files[path] !== "ready") job.status.files[path] = "failed";
       job.shared.reject(error);
+    } finally {
+      // If this job failed before `sharedReady`, the old one can still be running. Shutdown and Retry wait
+      // for `done`, so it covers both.
+      await previous;
     }
   });
 }

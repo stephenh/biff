@@ -86,10 +86,12 @@ describe("discussion", () => {
    * The head's file text is always `newText`, so only the old side of the diff changes with `old`.
    */
   function moveRemote(changes: { head?: string; base?: string; old?: string }) {
+    const remote = github.pr(alias);
+    // GitHub can still compare the old commits after a push.
+    remote.comparisons[`${remoteBase}...${remoteHead}`] = remote.patch;
     remoteHead = changes.head ?? remoteHead;
     remoteBase = changes.base ?? remoteBase;
     remoteOld = changes.old ?? remoteOld;
-    const remote = github.pr(alias);
     remote.activity.head = remoteHead;
     remote.base = remoteBase;
     remote.commits = [commitAt(remoteHead)];

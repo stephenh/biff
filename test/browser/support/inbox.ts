@@ -3,6 +3,7 @@ import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import type { InboxAction } from "../../../src/shared/prs/inbox/inbox";
 import type { PullRequestInput, ReviewInput } from "../../support/testRouter";
 import { expect, type Biff } from "./server";
+import { syncPullRequest } from "./pullRequests";
 
 /** A one-line change in `a.ts`, which gives a PR one hunk to flag. */
 export const oneChange = { "a.ts": { before: "old\n", after: "new\n" } };
@@ -94,13 +95,10 @@ export async function triage(biff: Biff, number: number, change: InboxAction): P
   await biff.api.inbox.triage.mutate({ pr: { repo: "example/repo", number }, change });
 }
 
-/** Load PR `number` as a reader's browser would, and wait until the server has classified its diff. */
+/** Have Biff sync PR `number`, and wait until its diff is saved and classified. */
 async function loadPullRequest(biff: Biff, number: number): Promise<void> {
   const pr = { repo: "example/repo", number };
-  await biff.api.pr.openDiff.query({ pr });
-  await expect
-    .poll(async () => (await biff.api.review.reconciliation.query({ review: pr })).state)
-    .toBe("ready");
+  await syncPullRequest(biff, pr);
 }
 
 /** Flag PR `number`'s first hunk for follow-up, as pressing f in its review does. */

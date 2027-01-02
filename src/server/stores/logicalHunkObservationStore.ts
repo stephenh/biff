@@ -41,6 +41,33 @@ export function insertHunkObservation(
   );
 }
 
+/**
+ * Record where a PR's diff shows a hunk, replacing any lines saved for the same comparison.
+ *
+ * A linked local checkout saves the same head and base from its own diff, usually first. jj can
+ * place an edit differently: for a deleted line that repeats, it may choose line 12 where GitHub
+ * chooses 11. Biff rebuilds the PR's patch from these lines, so GitHub's must win.
+ */
+export function upsertHunkObservation(
+  db: Database,
+  id: string,
+  head: string,
+  base: string,
+  text: HunkText,
+  observedAt: string,
+): void {
+  db.query(`INSERT INTO logical_hunk_observations (logical_hunk_id,comparison_head_sha,comparison_base_sha,observed_at,old_line,new_line)
+    VALUES (?,?,?,?,?,?) ON CONFLICT(logical_hunk_id,comparison_head_sha,comparison_base_sha)
+    DO UPDATE SET old_line=excluded.old_line,new_line=excluded.new_line`).run(
+    id,
+    head,
+    base,
+    observedAt,
+    text.oldLine,
+    text.newLine,
+  );
+}
+
 /** A text hunk at its observed coordinates, which can differ from the first time it appeared. */
 export type ComparisonHunk = HunkText & {
   hash: string;

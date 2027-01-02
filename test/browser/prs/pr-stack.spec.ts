@@ -4,6 +4,7 @@ import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { holdRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
+import { syncPullRequest } from "../support/pullRequests";
 
 /** A stack of three PRs, each based on the branch of the one before. */
 const linear = [
@@ -849,16 +850,13 @@ async function replyAsAgent(biff: Biff, number: number, threadId: string): Promi
 }
 
 /**
- * Load a PR as a reader's browser would, and wait until the server has classified its diff.
+ * Have Biff sync a PR, and wait until its diff is saved and classified.
  *
  * Only a classified comparison has hunk progress.
  */
 async function loadPullRequest(biff: Biff, number: number): Promise<void> {
   const pr = { repo: "example/repo", number };
-  await biff.api.pr.openDiff.query({ pr });
-  await expect
-    .poll(async () => (await biff.api.review.reconciliation.query({ review: pr })).state)
-    .toBe("ready");
+  await syncPullRequest(biff, pr);
 }
 
 /** Load a PR, then save approvals of its first `count` hunks, as the reader would by pressing Space. */

@@ -4,6 +4,7 @@ import { identifyHunks } from "../../../src/shared/diffs/hunkIdentity";
 import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { failRequests, holdRequests, recordRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
+import { syncPullRequest } from "../support/pullRequests";
 
 test.describe("Historical diff", () => {
   test.use({ viewport: { width: 1600, height: 1000 }, reducedMotion: "reduce" });
@@ -931,12 +932,9 @@ async function seeEveryHunk(biff: Biff): Promise<void> {
     });
 }
 
-/** Load PR 1 as the reader's browser would, and wait until the server has classified its diff. */
+/** Have Biff sync PR 1, and wait until its diff is saved and classified. */
 async function loadReview(biff: Biff): Promise<void> {
-  await biff.api.pr.openDiff.query({ pr });
-  await expect
-    .poll(async () => (await biff.api.review.reconciliation.query({ review: pr })).state)
-    .toBe("ready");
+  await syncPullRequest(biff, pr);
 }
 
 /** Open PR 1 and wait for the viewer to focus the current comparison's first change. */

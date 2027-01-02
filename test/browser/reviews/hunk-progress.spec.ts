@@ -753,7 +753,7 @@ const alias = "example/project/12";
 /** PR 12's first commit; its second commit is the PR's head. */
 const first = "b".repeat(40);
 
-/** `demo.diff`, whose files are `src/reviews.ts`, `schema/review.graphql` and `settings.json`. */
+/** `demo.diff`, whose files are `src/reviews.ts`, `src/schema/review.graphql` and `src/settings.json`. */
 const demoPatch = readFileSync(new URL("../../fixtures/demo.diff", import.meta.url), "utf8");
 const demoFiles = filesFromPatch(demoPatch);
 

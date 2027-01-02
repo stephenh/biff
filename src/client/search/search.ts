@@ -6,11 +6,13 @@ export interface SearchLine extends ReviewLine {
   hidden: boolean;
   /** How the diff changed this line. Context lines and lines outside the patch are "unchanged". */
   change: "added" | "removed" | "unchanged";
+  /** `text` in lower case, so each keystroke doesn't have to convert every line again. */
+  lowerText: string;
 }
 
 /** Search new/context lines once and retain removed symbols on the old side. */
 export function searchLines(file: FileDiffMetadata, contents?: FileDiffLoadedFiles): SearchLine[] {
-  const rows: SearchLine[] = [];
+  const rows: Omit<SearchLine, "lowerText">[] = [];
   const visible = new Set<number>();
   for (const section of file.hunks) {
     let oldLine = section.deletionStart;
@@ -70,5 +72,7 @@ export function searchLines(file: FileDiffMetadata, contents?: FileDiffLoadedFil
         });
     });
   }
-  return rows.sort((a, b) => a.line - b.line || a.side.localeCompare(b.side));
+  return rows
+    .sort((a, b) => a.line - b.line || a.side.localeCompare(b.side))
+    .map((row) => ({ ...row, lowerText: row.text.toLowerCase() }));
 }

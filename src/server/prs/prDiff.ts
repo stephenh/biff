@@ -1,14 +1,19 @@
 import { parsePatchFiles } from "@pierre/diffs";
 import {
+  forgetFailedReconciliation,
   startReviewReconciliation,
   waitForReviewState,
   type ReconciliationReporter,
 } from "../reviews/reconciliationJobs";
 import { beginHunkGeneration } from "../reviews/hunkGenerations";
-import { recordPrHunks } from "../reviews/reconciliation";
+import { readSavedPatch, recordPrHunks } from "../reviews/reconciliation";
+import type { Storage } from "../database/storage";
+import { queryPullRequestOverview } from "../stores/prStore";
 import { queryReviewByAlias } from "../stores/reviewStore";
 import { recordPullRequest } from "../reviews/reviews";
+import { storeOverview } from "./prs";
 import type { Services } from "../daemon/services";
+import type { GitHubPatch } from "../github/githubClient";
 import { readSinceReview } from "../reviews/sinceReview";
 import type { PullRequestDiff } from "../../shared/prs/prs";
 import type { PullRequestRef, ReviewId } from "../../shared/reviews/reviews";
@@ -17,9 +22,13 @@ import { reviewAlias } from "../../shared/reviews/reviewAliases";
 
 /**
  * Open the patch for one commit. An empty or omitted `commit` selects all changes.
- * Recording the commits and head links a local review when its bookmark points to the PR head.
- * For all changes, `reconciliation: true` tells the browser that Biff will sync threads
- * and classify hunks in the background.
+ *
+ * All changes come from SQLite, once Biff has synced the newest head and base it knows of. Until
+ * then they come from GitHub, like the diff of one commit, and a background job saves them for the
+ * next open. `reconciliation: true` tells the browser that the job syncs threads and classifies
+ * hunks. The reader doesn't wait for it, because it can download the source of many files.
+ *
+ * Opening a saved diff also starts a background check for a newer push.
  */
 export async function openDiff(
   services: Services,
@@ -28,7 +37,15 @@ export async function openDiff(
 ): Promise<PullRequestDiff> {
   const { repo, number } = pr;
   const alias = reviewAlias(pr);
-  const diff = await services.github.pullRequestDiff(repo, number, commit || "all");
+  const all = !commit || commit === "all";
+  const saved = all ? readSavedDiff(services.storage, alias) : undefined;
+
+  const live = saved
+    ? undefined
+    : await services.github.pullRequestDiff(repo, number, commit || "all");
+  const diff = (saved ?? live)!;
+
+  // Recording the commits and head links a local review when its bookmark points to the PR head.
   await recordPullRequest(
     services.storage,
     alias,
@@ -36,7 +53,21 @@ export async function openDiff(
     diff.pr.state === "closed",
     diff.pr.head.sha,
   );
-  if (diff.commit !== "all") return diff;
+  if (saved) {
+    forgetFailedReconciliation(services.storage, alias);
+    // The author may have pushed since Biff last checked. I.e. the reader reloads the page because an
+    // agent just pushed. So check now, even if the last check was seconds ago. The page then offers
+    // the new commits.
+    void services.prSync.refresh(repo, number);
+  }
+  if (!live || live.commit !== "all") return diff;
+  // `readSavedDiff` needs the commits too. Save them here, because the job saves only the hunks when
+  // the threads are already at this comparison.
+  await services.storage.serialize("review", async () =>
+    services.storage.db.transaction(() =>
+      storeOverview(services.storage.db, repo, { ...diff.pr, savedCommits: diff.commits }),
+    )(),
+  );
 
   const files = parsePatchFiles(diff.patch, undefined, true).flatMap((entry) =>
     entry.files.map((file) => file.name),
@@ -47,14 +78,33 @@ export async function openDiff(
     { head: diff.pr.head.sha, base: diff.pr.base.sha },
     files,
     async (reporter) => {
-      await services.threadSync.refresh(repo, number, diff);
+      // Not `refresh`: it also waits for any sync that is still classifying this PR's hunks.
+      await services.threadSync.moveThreads(repo, number, live);
       // Saved-state reads wait only for threads to move to this comparison, not for
       // classification, which can download sources for seconds.
-      reporter.sharedReady();
-      await recordComparison(services, alias, diff, reporter);
+      await reporter.sharedReady();
+      await recordComparison(services, alias, live, reporter);
     },
   );
-  return { ...diff, reconciliation: true };
+  // The job finds the imports too late for this view, where folding them would move the code that
+  // the reader is on. So for now, the viewer folds only imports that the patch
+  // shows completely.
+  return { ...diff, reconciliation: true, importLines: {} };
+}
+
+/**
+ * The PR's whole diff from SQLite, at the newest head and base that Biff knows.
+ *
+ * It's undefined when Biff hasn't saved that comparison. I.e. the inbox just learned of a push, and
+ * the sync that follows hasn't finished.
+ */
+function readSavedDiff(storage: Storage, alias: string): PullRequestDiff | undefined {
+  const review = queryReviewByAlias(storage.db, alias);
+  const overview = queryPullRequestOverview(storage.db, alias);
+  if (!review || !overview?.savedCommits) return;
+  const { savedCommits: commits, ...pr } = overview;
+  const saved = readSavedPatch(storage, review.id, pr.head.sha, pr.base.sha);
+  return saved && { pr, commits, commit: "all", ...saved };
 }
 
 /** Count the commits after the displayed head, or return null if the PR no longer contains it. */
@@ -98,7 +148,7 @@ export async function sinceReview(
 async function recordComparison(
   services: Services,
   alias: string,
-  review: PullRequestDiff,
+  review: PullRequestDiff & GitHubPatch,
   reporter: ReconciliationReporter,
 ): Promise<void> {
   const storage = services.storage;
@@ -108,16 +158,7 @@ async function recordComparison(
     if (!reviewId) throw new Error("Open the PR in Biff before preparing its files");
     const token = beginHunkGeneration(storage, reviewId, "pr");
     if (
-      await recordPrHunks(
-        storage,
-        services.github,
-        services.fileSources,
-        alias,
-        services.viewer,
-        review,
-        token,
-        reporter,
-      )
+      await recordPrHunks(storage, services.github, alias, services.viewer, review, token, reporter)
     )
       return;
   }

@@ -12,9 +12,18 @@ describe("patches", () => {
     // Then the file picker receives every changed file in source order
     expect(files.map((file) => file.name)).toEqual([
       "src/reviews.ts",
-      "schema/review.graphql",
-      "settings.json",
+      "src/schema/review.graphql",
+      "src/settings.json",
     ]);
+  });
+
+  test.each(["constructor", "__proto__"])("opens a file named %s", (name) => {
+    // Given a file with the name of a built-in property
+    const patch = `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n@@ -1 +1 @@\n-a\n+b\n`;
+    // When it opens with no import lines
+    const [file] = parsePatch(patch, {});
+    // Then none of its lines are imports
+    expect(file.importLines).toEqual(new Set());
   });
 
   test("rejects ordinary text instead of opening an empty review", () => {

@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { filesFromPatch } from "../../fakes/FakeWorkingCopyProvider";
 import { expect, type Biff } from "./server";
 
-/** The demo review's diff: `src/reviews.ts`, `schema/review.graphql` and `settings.json`. */
+/** The demo review's diff: `src/reviews.ts`, `src/schema/review.graphql` and `src/settings.json`. */
 const demoPatch = readFileSync(new URL("../../fixtures/demo.diff", import.meta.url), "utf8");
 
 /** Start at the lower follow boundary so animation tests do not depend on the file-load position. */

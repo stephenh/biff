@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { filesFromPatch, type FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { failRequests, holdRequests, holdResponses } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
+import { syncPullRequest } from "../support/pullRequests";
 
 test.describe("Pending reviews", () => {
   test.use({ viewport: { width: 1600, height: 1100 }, reducedMotion: "reduce" });
@@ -1225,7 +1226,7 @@ const head = "a".repeat(40);
 /** A head older than any of PR 12's heads. Only the old browser copies of the draft name it. */
 const previous = "b".repeat(40);
 
-/** `demo.diff`, whose files are `src/reviews.ts`, `schema/review.graphql` and `settings.json`. */
+/** `demo.diff`, whose files are `src/reviews.ts`, `src/schema/review.graphql` and `src/settings.json`. */
 const demoPatch = readFileSync(new URL("../../fixtures/demo.diff", import.meta.url), "utf8");
 
 /**
@@ -1247,7 +1248,9 @@ async function createPullRequest(biff: Biff): Promise<void> {
 }
 
 /**
- * Push `sha` to PR 12, whose diff is then `patch`. Pushing an earlier SHA again is a force-push.
+ * Push `sha` to PR 12, whose diff is then `patch`, and have Biff sync it.
+ *
+ * Pushing an earlier SHA again is a force-push.
  *
  * Each file's text comes from `patch` unless `files` gives it, as it must when a hunk skips lines.
  */
@@ -1258,6 +1261,7 @@ async function push(
   files: Record<string, FileChange> = filesFromPatch(patch),
 ): Promise<void> {
   await biff.fakes.pushes.create.mutate({ alias, head: sha, files, patch });
+  await syncPullRequest(biff, { repo: "example/project", number: 12 });
 }
 
 /** Move the unchanged hunk down ten lines on both sides of the diff. */

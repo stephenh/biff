@@ -52,6 +52,12 @@ export function queryOpenPullRequests(db: Database, repo: string): PullRequest[]
     .map((row) => JSON.parse(row.overview_json) as PullRequest);
 }
 
+/** The PR's saved overview, or undefined before Biff saved one. */
+export function queryPullRequestOverview(db: Database, id: string): PullRequest | undefined {
+  const row = queryPullRequestRow(db, id);
+  return row?.overview_json ? (JSON.parse(row.overview_json) as PullRequest) : undefined;
+}
+
 /** Whether Biff has saved the PR. */
 export function queryHasPullRequest(db: Database, id: string): boolean {
   return Boolean(db.query("SELECT id FROM prs WHERE id=?").get(id));

@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { type } from "arktype";
 import { retryReviewReconciliation, reviewReconciliation } from "./reconciliationJobs";
+import type { Comparison as DiffSides } from "../github/githubClient";
 import type { SymbolSource } from "../symbols/symbolIndexes";
 import { testOutline } from "../symbols/testOutline";
 import { procedure, type ApiContext } from "../trpc/init";
@@ -119,16 +120,27 @@ async function symbolSource(
   }
   if (!base || !/^[a-f0-9]{40}$/.test(head) || !/^[a-f0-9]{40}$/.test(base))
     throw new Error("Invalid PR symbol comparison");
+  const github = ctx.services.github;
+  const { repo } = review;
+  const target: string = base;
+  let request: Promise<DiffSides> | undefined;
   return {
     ...source,
-    load: (file) =>
-      ctx.services.fileSources.contents(review.repo, head, base, file.path, file.oldPath, single),
+    load: async (file) => {
+      const { before } = await readComparison();
+      return github.contents(repo, head, before, file.path, file.oldPath);
+    },
     fileRevision: async (file) => {
-      const comparison = await ctx.services.github.comparison(review.repo, head, base, single);
+      const comparison = await readComparison();
       const blob = comparison.blobs[file.path];
       // The old side is `oldPath` at `before`, and the new side is the blob, so a push that
       // changes neither keeps this revision. I.e. `["blob", "3b4b06e…", "modified:b404e9a…"]`.
       return blob && JSON.stringify(["blob", comparison.before, blob]);
     },
   };
+
+  /** Every file needs the same answer, so ask GitHub once, when the first file loads. */
+  function readComparison(): Promise<DiffSides> {
+    return (request ??= github.comparison(repo, head, target, single));
+  }
 }

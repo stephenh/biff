@@ -243,6 +243,28 @@ describe("importGroups", () => {
       },
     ]);
   });
+
+  test("saved import lines fold a specifier that the patch alone can't classify", () => {
+    // Given a specifier added far below its multiline import's first line
+    const patch =
+      "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -10,2 +10,3 @@\n   First,\n+  Second,\n   Third,\n";
+    expect(findImportGroups(parsePatch(patch)[0])).toEqual([]);
+    // When the server has already classified the added line
+    const [file] = parsePatch(patch, { "file.ts": ["RIGHT:11"] });
+    // Then only that line folds, and the browser doesn't need the file's source
+    expect(findImportGroups(file)).toMatchObject([{ start: 10, end: 10, changes: 1 }]);
+    expect(importSourceMayHelp(file)).toBe(false);
+  });
+
+  test("a saved import hunk folds together with its own leading blank line", () => {
+    // Given a hunk that adds a blank line and a specifier, below context that looks like code
+    const patch =
+      "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -10,1 +10,3 @@\n   First,\n+\n+  Second,\n";
+    // When the server has classified the whole hunk as an import
+    const [file] = parsePatch(patch, { "file.ts": ["RIGHT:11", "RIGHT:12"] });
+    // Then the fold covers both added lines
+    expect(findImportGroups(file)).toMatchObject([{ start: 10, end: 11, changes: 1 }]);
+  });
 });
 
 /** Build a TypeScript patch while keeping each scenario's actual hunk text visible. */

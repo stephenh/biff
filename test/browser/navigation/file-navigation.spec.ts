@@ -10,7 +10,7 @@ test.describe("File navigation", () => {
     // Given the first file in the rail
     await openReview(page, biff);
     // When its neighboring file is clicked
-    await page.getByRole("button", { name: "Open schema/review.graphql", exact: true }).click();
+    await page.getByRole("button", { name: "Open src/schema/review.graphql", exact: true }).click();
 
     // Then the rail shows only the basenames of the previous and next files
     await expect(page.locator("button.file-neighbor")).toHaveText(["reviews.ts", "settings.json"]);
@@ -195,7 +195,7 @@ test.describe("File navigation", () => {
     await page.keyboard.press("Control+p");
 
     // When a file result is clicked
-    await page.getByRole("option", { name: "settings.json settings.json" }).click();
+    await page.getByRole("option", { name: "settings.json src/settings.json" }).click();
 
     // Then that file becomes the active reading surface
     await expect(page.getByLabel("Current file")).toHaveText("settings.json");
@@ -459,7 +459,7 @@ test.describe("File navigation", () => {
   });
 });
 
-/** The three files `demo.diff` changes: `src/reviews.ts`, `schema/review.graphql` and `settings.json`. */
+/** The three files `demo.diff` changes: `src/reviews.ts`, `src/schema/review.graphql` and `src/settings.json`. */
 const demoFiles = filesFromPatch(
   readFileSync(new URL("../../fixtures/demo.diff", import.meta.url), "utf8"),
 );

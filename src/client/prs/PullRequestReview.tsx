@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useSearch } from "wouter";
-import { pullRequestSources, usePullRequestDiff } from "./usePullRequestDiff";
+import { usePullRequestSources, usePullRequestDiff } from "./usePullRequestDiff";
 import type { PullRequestDiff, PullRequestStatus, StackPosition } from "../../shared/prs/prs";
 import type { PullRequestRef } from "../../shared/reviews/reviews";
 import { reviewAlias } from "../../shared/reviews/reviewAliases";
@@ -228,7 +228,7 @@ function PullRequestContent(props: {
   const [focus, setFocus] = useState<(CodeLocation & { request: number }) | undefined>(
     initialCommentFocus,
   );
-  const { loadDiffFiles, symbolSource } = pullRequestSources(props.pr, props.review);
+  const { loadDiffFiles, symbolSource } = usePullRequestSources(props.pr, props.review);
 
   /** Outdated GitHub discussions remain accessible even when their line no longer exists. */
   function openFollowUpThread(id: string) {
@@ -311,6 +311,7 @@ function PullRequestContent(props: {
             }
             progressHead={pullRequest.head.sha}
             patch={props.review.patch}
+            importLines={props.review.importLines}
             focus={focus}
             comments={{
               inlineThreads: discussion.visibleThreads,

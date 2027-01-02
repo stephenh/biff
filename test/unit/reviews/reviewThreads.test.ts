@@ -159,17 +159,18 @@ describe("reviewThreads", () => {
     ]);
   });
 
-  test("reads the PR once more to follow a push when the caller already read it", async () => {
+  test("reads the PR twice more to follow a push when the caller already read it", async () => {
     // Given a saved comment on the first head
     await threadSync.savePendingReview("example/project", 12, draft());
     // And a caller that read the PR after a push
+    remote.changedFiles = 1;
     remote.activity.head = second;
     const known = await github.pullRequest("example/project", 12);
     const reads = countPullRequestReads();
     // When the threads follow that push
     await threadSync.refresh("example/project", 12, undefined, known);
-    // Then Biff reads the PR once, to check that it didn't move again
-    expect(reads.count).toEqual(1);
+    // Then Biff checks that the PR didn't move again before it moves the threads, and before it saves the hunks
+    expect(reads.count).toEqual(2);
   });
 
   test("doesn't record an old head when the caller read the PR before a push", async () => {
@@ -965,8 +966,9 @@ describe("reviewThreads", () => {
     ]);
   });
 
-  test("Biff can prepare a review when its cached diff is still current", async () => {
-    // Given Biff already loaded the comparison to locate a saved comment
+  test("Biff can prepare a review when its saved diff is still current", async () => {
+    // Given Biff saved the PR's diff when it located a saved comment
+    remote.changedFiles = 1;
     const sent = await threadSync.savePendingReview("example/project", 12, draft());
     // And GitHub stops serving diffs
     github.fail("patch", "Read diff: gh: HTTP 502");
@@ -981,7 +983,7 @@ describe("reviewThreads", () => {
   });
 
   test("a failed diff read reports why the review could not be prepared", async () => {
-    // Given Biff restarted with a saved comment and an empty comparison cache
+    // Given a saved comment on a PR whose diff Biff couldn't save, because GitHub didn't count its files
     const sent = await threadSync.savePendingReview("example/project", 12, draft());
     const restarted = testServices(storage, github);
     // And GitHub cannot supply the diff

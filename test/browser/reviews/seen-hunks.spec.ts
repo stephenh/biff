@@ -3,6 +3,7 @@ import type { FileChange } from "../../fakes/FakeWorkingCopyProvider";
 import { activity } from "../fixtures/activity";
 import { holdRequests } from "../support/requests";
 import { expect, test, type Biff } from "../support/server";
+import { syncPullRequest } from "../support/pullRequests";
 
 test.describe("Seen hunks", () => {
   test.use({ viewport: { width: 1600, height: 1000 }, reducedMotion: "reduce" });
@@ -87,6 +88,7 @@ test.describe("Seen hunks", () => {
         "second.ts": oneHunk("other file"),
       },
     });
+    await syncPullRequest(biff, { repo: "example/repo", number: 1 });
     await page.reload();
     await expect(page.locator("[data-biff-focused]")).toHaveText("replacement");
     await page.getByRole("button", { name: "Historical (1)", exact: true }).click();
